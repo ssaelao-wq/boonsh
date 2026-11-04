@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { invoke, convertFileSrc } from '@tauri-apps/api/core';
+import { marked, Renderer } from 'marked';
 import {
   ChevronLeft,
   ChevronRight,
@@ -13,11 +14,34 @@ import {
   Lock,
   Unlock,
   Hash,
+  Eye,
+  Code2,
   X,
 } from 'lucide-react';
 import { FileItem } from '../types';
 import { VideoPlayer } from './VideoPlayer';
 import { isVideoExt } from '../video';
+
+const markdownExtensions = ['md', 'markdown'];
+
+/** The folder containing `path`, with a trailing backslash. */
+const dirOf = (path: string): string => {
+  const i = path.replace(/\//g, '\\').lastIndexOf('\\');
+  return i < 0 ? '' : path.slice(0, i + 1);
+};
+
+// A URL scheme, or a Windows drive letter (which looks like one: "c:"), or a UNC/protocol-relative start.
+const isAbsoluteOrUrl = (p: string) => /^([a-zA-Z][a-zA-Z0-9+.-]*:|\/\/|\\\\)/.test(p);
+
+/** A markdown image's `src`, as written in the file: resolved against the file's own folder when relative
+ *  (so `![x](./img/a.png)` in a previewed README shows the real picture), through the asset protocol. A
+ *  URL or an already-absolute path is left as-is (an http(s) one is blocked by the CSP's image-src anyway,
+ *  the same as it would be in a browser). */
+const resolveImageSrc = (baseDir: string, src: string): string =>
+  !src || isAbsoluteOrUrl(src) ? src : convertFileSrc(baseDir + src.replace(/\//g, '\\'));
+
+const escapeAttr = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 interface PreviewPanelProps {
   selectedItem: FileItem | null;
@@ -46,6 +70,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
   const [dragStart, setDragStart] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [showGotoModal, setShowGotoModal] = useState<boolean>(false);
   const [gotoIndexInput, setGotoIndexInput] = useState<string>('');
+  const [showRaw, setShowRaw] = useState<boolean>(false); // markdown: rendered (default) vs. raw source
 
   const imageContainerRef = useRef<HTMLDivElement>(null);
 
@@ -65,9 +90,12 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
     imageExtensions.includes(selectedItem.ext.toLowerCase());
 
   const isVideo = !!selectedItem && !selectedItem.is_dir && isVideoExt(selectedItem.ext);
+  const isMarkdown =
+    !!selectedItem && !selectedItem.is_dir && markdownExtensions.includes(selectedItem.ext.toLowerCase());
 
   // Load preview data whenever selected item changes
   useEffect(() => {
+    setShowRaw(false);
     if (!selectedItem || selectedItem.is_dir || isVideo) {
       setImageSrc(null);
       setTextContent(null);
@@ -98,6 +126,37 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
         .finally(() => setLoading(false));
     }
   }, [selectedItem?.path]);
+
+  // Markdown rendered to HTML (GFM: tables, checklists, strikethrough); a relative image path is resolved
+  // against the file's own folder. Not sanitized against raw HTML in the file (same as the manual's own
+  // viewer): the CSP (script-src 'self', no inline, img-src limited to the asset protocol/data/blob) is
+  // what keeps a crafted .md file from doing anything through it.
+  const markdownHtml = useMemo(() => {
+    if (!isMarkdown || textContent === null || !selectedItem) return '';
+    const baseDir = dirOf(selectedItem.path);
+    const renderer = new Renderer();
+    renderer.image = ({ href, title, text }) => {
+      const src = escapeAttr(resolveImageSrc(baseDir, href || ''));
+      const titleAttr = title ? ` title="${escapeAttr(title)}"` : '';
+      return `<img src="${src}" alt="${escapeAttr(text)}"${titleAttr} />`;
+    };
+    try {
+      return marked.parse(textContent, { renderer, gfm: true, async: false }) as string;
+    } catch (err) {
+      console.error('Markdown render error:', err);
+      return '';
+    }
+  }, [isMarkdown, textContent, selectedItem?.path]);
+
+  // Only http(s) links are ever opened (in the default browser); anything else (a relative link to
+  // another local file, mailto:, javascript:) is left inert rather than letting the WebView navigate.
+  const handleMarkdownLinkClick = (e: React.MouseEvent) => {
+    const a = (e.target as HTMLElement).closest('a');
+    if (!a) return;
+    e.preventDefault();
+    const href = a.getAttribute('href') || '';
+    if (/^https?:\/\//i.test(href)) void invoke('open_in_default_app', { path: href });
+  };
 
   // Folder Image Navigation Handlers
   const handleNavFirst = () => {
@@ -295,6 +354,15 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
             </>
           )}
 
+          {isMarkdown && textContent !== null && (
+            <button
+              onClick={() => setShowRaw((v) => !v)}
+              title={showRaw ? 'Show Rendered Markdown' : 'Show Raw Markdown Source'}
+            >
+              {showRaw ? <Eye size={13} /> : <Code2 size={13} />}
+            </button>
+          )}
+
           {/* Full Screen / Panel Mode Toggle Button */}
           <button
             className={isFullScreen ? 'active' : ''}
@@ -340,6 +408,13 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
               draggable={false}
             />
           </div>
+        ) : textContent !== null && isMarkdown && !showRaw ? (
+          <div
+            className="manual-view preview-markdown"
+            style={{ width: '100%', height: '100%', overflow: 'auto', padding: 8, userSelect: 'text' }}
+            onClick={handleMarkdownLinkClick}
+            dangerouslySetInnerHTML={{ __html: markdownHtml }}
+          />
         ) : textContent !== null ? (
           <div
             style={{

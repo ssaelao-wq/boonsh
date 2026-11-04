@@ -79,6 +79,45 @@ export function useFileIcons(items: FileItem[], cssSize: number, on: boolean): (
   return (item) => (on && !ownDrawing(item) ? cache.get(`${px}|${iconKey(item)}`) || undefined : undefined);
 }
 
+// Small icons for the "Open with" menu (Previous app / Recommended / Other programs): a program's own icon, via
+// the same Windows API as file icons, keyed by its own exe path (there is no extension to group these by).
+const appIconCache = new Map<string, string>(); // `${px}|${path.toLowerCase()}` -> PNG data URL ('' = none)
+const APP_ICON_CHUNK = 20;
+
+/** Icon lookup for program exe `paths`, drawn at `cssSize` px: asks Windows for what is missing, in the background. */
+export function useAppIcons(paths: string[], cssSize: number): (path: string) => string | undefined {
+  const [, redraw] = useState(0);
+  const px = Math.round(cssSize * Math.max(1, window.devicePixelRatio || 1));
+  const key = paths.join('|'); // a stable string so a fresh array each render does not re-run the effect
+
+  useEffect(() => {
+    const want = paths.filter((p) => !appIconCache.has(`${px}|${p.toLowerCase()}`));
+    if (want.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < want.length && !cancelled; i += APP_ICON_CHUNK) {
+        const part = want.slice(i, i + APP_ICON_CHUNK);
+        let res: Record<string, string>;
+        try {
+          res = await invoke<Record<string, string>>('get_file_icons', {
+            requests: part.map((p) => ({ key: p, path: p })),
+            size: px,
+          });
+        } catch {
+          return; // outside Tauri, or the backend failed: the generic icon stays
+        }
+        for (const p of part) appIconCache.set(`${px}|${p.toLowerCase()}`, res[p] ?? '');
+        if (!cancelled) redraw((n) => n + 1);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [key, px]);
+
+  return (path) => appIconCache.get(`${px}|${path.toLowerCase()}`) || undefined;
+}
+
 // Explorer's thumbnails (a frame of the movie) for video files in the Thumbnails view, instead of the player's
 // icon. Keyed by path + Date Modified, so a replaced file gets a new picture. '' = Windows could not make one.
 const thumbs = new Map<string, string>();
@@ -119,4 +158,45 @@ export function useThumbnails(
   }, [items, px, on]);
 
   return (item) => (on && !ownDrawing(item) && wanted(item) ? thumbs.get(thumbKey(px, item)) || undefined : undefined);
+}
+
+// A small peek at a text file's own content for the Thumbnails view (the same idea as a video frame, for the
+// many file types Windows has no thumbnail handler for: .txt, .md, .sql, .json, ...). Keyed by path + Date
+// Modified. '' = the backend found nothing readable there (binary content, or it could not be opened).
+const textPreviews = new Map<string, string>();
+const TEXT_PREVIEW_CHUNK = 20; // a few KB each, so a bigger chunk than a video frame is still cheap
+const TEXT_PREVIEW_BYTES = 2000;
+const textPreviewKey = (item: FileItem) => `${item.path.toLowerCase()}|${item.modified_timestamp ?? 0}`;
+
+/** Text-content preview lookup for the `wanted` items: asks the backend for the first bytes in the background. */
+export function useTextPreviews(items: FileItem[], wanted: (item: FileItem) => boolean, on: boolean): (item: FileItem) => string | undefined {
+  const [, redraw] = useState(0);
+
+  useEffect(() => {
+    if (!on) return;
+    const want = items.filter((i) => !ownDrawing(i) && wanted(i) && !textPreviews.has(textPreviewKey(i)));
+    if (want.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < want.length && !cancelled; i += TEXT_PREVIEW_CHUNK) {
+        const part = want.slice(i, i + TEXT_PREVIEW_CHUNK);
+        let res: Record<string, string>;
+        try {
+          res = await invoke<Record<string, string>>('read_text_previews', {
+            paths: part.map((p) => p.path),
+            maxBytes: TEXT_PREVIEW_BYTES,
+          });
+        } catch {
+          return; // outside Tauri, or the backend failed: the icons stay
+        }
+        for (const item of part) textPreviews.set(textPreviewKey(item), res[item.path] ?? '');
+        if (!cancelled) redraw((n) => n + 1);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [items, on]);
+
+  return (item) => (on && !ownDrawing(item) && wanted(item) ? textPreviews.get(textPreviewKey(item)) || undefined : undefined);
 }

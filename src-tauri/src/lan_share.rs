@@ -1082,6 +1082,7 @@ pub async fn list_lan_directory(_raw_path: &str) -> Result<FileListResult, Strin
                     is_hidden: false,
                     links: None,
                     state: None,
+                    thumbnail_link: None,
                 });
             }
         }
@@ -1110,6 +1111,7 @@ pub async fn list_lan_directory(_raw_path: &str) -> Result<FileListResult, Strin
                 is_hidden: false,
                 links: None,
                 state: None,
+                thumbnail_link: None,
             });
         }
     }

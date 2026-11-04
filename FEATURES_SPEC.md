@@ -1,11 +1,21 @@
 # boonsh Features Specification and User Manual
 
-This document describes everything boonsh can do, how to use it, and where its limits are. It describes **version 0.10.9**. For what changed in each release see `RELEASE.md`. For how the code is built see `CLAUDE.md`.
+This document describes everything boonsh can do, how to use it, and where its limits are. It describes **version 0.10.10**. For what changed in each release see `RELEASE.md`. For how the code is built see `CLAUDE.md`.
 
 **boonsh** is a Windows desktop app that puts a file manager and a PowerShell terminal side by side. Browse folders on the left, type commands on the right, and the two stay in sync.
 
 **License.** boonsh is **free software under the MIT License**: anyone may use, copy, change and share it, for free, as long as the copyright line and the license text stay with it. There is no warranty. The text is in the file `LICENSE` ("Copyright (c) 2026 Somboon L."), it is shown by the Windows installer, and it is in the app under Settings, **About** (section 10). The licenses of the libraries boonsh is built with are in `THIRD_PARTY_LICENSES.txt`, which the installer puts next to the app. Downloads (the installers) are on the project's GitHub **Releases** page: https://github.com/ssaelao-wq/boonsh/releases.
 
+> **New in 0.10.10**
+> - [Navigating](#3-navigating): a **New** button in the header toolbar (Folder, Text Document), next to Up / Refresh. Creating a folder or text document, from there or from the right-click menu, now opens its name for editing right away, selected, like File Explorer.
+> - [Right-click menus](#6-right-click-menus): **Open with**, redesigned like File Explorer — the program you last used for this file type shows directly above *Open with*, then Recommended programs, then **Choose App...** for Other programs and Browse..., each program with its own small icon.
+> - [Right-click menus](#6-right-click-menus): **Cut, Copy, Paste, Rename, Delete** now sit in one icon + text row at the top of the menu, like File Explorer's command bar, instead of five separate full-width rows.
+> - [Right-click menus](#6-right-click-menus): the menu no longer blocks the mouse while it's open — move over a different file and the highlight follows, then right-click it to move the menu there, same as File Explorer.
+> - [Preview drawer](#8-preview-drawer): `.md` files now show formatted (headings, lists, tables, links, images) instead of raw text, with a button to switch to the raw source.
+> - The monospace font (terminal, file list details, hotkey badges) is now **JetBrains Mono**, bundled with the app.
+> - [View modes](#view-modes-header-icons-remembered-between-runs): Tiles and Thumbnails cards keep a fixed size instead of stretching to fill the window when a folder has only a few items; Tiles view now shows a small picture/video thumbnail like Thumbnails view does, instead of always the file type's icon.
+> - [View modes](#view-modes-header-icons-remembered-between-runs): Thumbnails view now shows folders as a slim row of chips pinned to the top of the panel, with files in their own section below, like Google Drive's own web view — instead of folders and files mixed into one grid of same-sized cards. Files also show a real content picture for more types now: PDF, Word, Excel, a rendered preview for `.md` files, and a peek at the first lines of any other text file (`.txt`, `.sql`, `.json`, source code, ...), not just images and video; on [Google Drive](#18-google-drive-integration), Google Docs/Sheets/Slides get one too.
+>
 > **New in 0.10.9**
 > - [Mobile Drop & LAN File Sharing](#19-mobile-drop--lan-file-sharing-lanmobile): uploading from your phone now goes straight to Google Drive in one step when a Drive folder is open in the other pane — no more manual move out of Downloads.
 >
@@ -100,6 +110,7 @@ This document describes everything boonsh can do, how to use it, and where its l
 ### Header buttons and path bar
 - **Up** (folder-up icon) goes to the parent folder. At the top of a drive (`C:\`) it opens **This PC** (all drives); in This PC it is greyed out.
 - **Refresh** (or F5, or Ctrl+R; with two panes F5 copies, so use Ctrl+R) reloads the current folder (and measures its folder sizes again); in This PC it reads the drives' space again.
+- **New** (+ icon) opens a small menu with **Folder** and **Text Document** (same destinations as the right-click *New* menu; Text Document is left out while browsing Google Drive). The new item is named `New folder` or `New Text Document.txt` (`(2)`, `(3)` ... if that name is taken), and its name opens for editing right away, selected, the same as pressing F2 — just type the real name and press Enter. Greyed out in This PC, inside a basket, and in Mobile Drop, where nothing new can be created.
 - **Path bar:** shows the current path as clickable pieces (`C:\ > Users > ...`). Click any piece to jump there. Click the empty part or the pencil icon to **type a path**: Enter goes there, Esc cancels.
 
 ### Command palette
@@ -180,8 +191,10 @@ The open folder updates by itself when another program changes it: a file saved 
 | View | What it shows |
 | --- | --- |
 | **Details** | A table with Name, Date Modified, Type and Size. Folders have a filled yellow icon in every view; folder and file icons are drawn with a hairline (one screen pixel, whatever the Windows display scaling). When the Name column is too narrow, the end of the name is cut with "..." and the icon stays; point at the name to see all of it. |
-| **Tiles** | An icon with name, type, size and date. |
-| **Thumbnails** | Large cards. Image files show a real thumbnail, and video files show a picture from the movie (the same one Windows Explorer shows); other files show an icon. A video Windows cannot make a picture of (a damaged file, or a format without a Windows video extension) shows its program's icon. |
+| **Tiles** | A row per item with a small thumbnail, name, type, size and date. Image files show a real thumbnail and video files a picture from the movie, the same as Thumbnails view but smaller; other files show an icon. |
+| **Thumbnails** | Folders first, as a slim row of chips pinned to the top of the panel (it stays in view while the files below it scroll, with a ruled line marking where it ends) — the same split Google Drive's own web view uses. Files follow below as large cards: image files show a real thumbnail, video files a picture from the movie, PDF/Word/Excel/PowerPoint files the same first-page/sheet/slide picture Windows Explorer shows, and a `.md` file a small rendered preview (headings, bold, lists — the same formatting the [Preview drawer](#8-preview-drawer) shows) with any other text file (`.txt`, `.sql`, `.json`, `.log`, source code, ...) a peek at its own first lines, the same thing the Preview drawer falls back to for a file it doesn't otherwise know how to show. On [Google Drive](#18-google-drive-integration), files also show Drive's own content picture for Google Docs/Sheets/Slides. A file nothing can make a picture of (a genuinely binary file of an unrecognised type) shows its program's icon instead. |
+
+Both grid views lay out cards at a fixed size (small cards in Tiles, large cards in Thumbnails); with only a few items in the folder the cards stay their normal size and the extra space is left empty, rather than stretching to fill the window.
 
 ### File icons
 **As in Windows Explorer:** in every view a file shows the icon Windows gives it: the icon of the program that opens that file type on your PC (a `.pdf` you open with Brave shows the Brave icon, `.csv` the Excel icon, `.html` the Chrome icon, and so on). Programs (`.exe`), shortcuts (`.lnk`, `.url`) and icon files (`.ico`) show their own icon, file by file. A file type no program opens shows Windows' plain page. Folders keep boonsh's yellow folder, and baskets their violet basket. The icons are drawn sharp at your display scaling. If you change a default app in Windows while boonsh is open, the icons update when you come back to boonsh. To go back to boonsh's own simple line icons, untick **Show file icons from Windows** in Settings > Files Column.
@@ -389,7 +402,7 @@ The **Two file panes** button in the header (two columns, orange) shows a second
 
 | Action | How | Details |
 | --- | --- | --- |
-| **New folder / text document** | Right-click, *New* | Named `New folder` or `New Text Document.txt`. In the file panel, `(2)`, `(3)` are added if the name is taken. From the folder tree they always use the plain name, so you get an error message if it already exists. |
+| **New folder / text document** | Right-click, *New*, or the **+** button in the header | Named `New folder` or `New Text Document.txt`. In the file panel, `(2)`, `(3)` are added if the name is taken; its name opens for editing right away, selected, like File Explorer. From the folder tree they always use the plain name, so you get an error message if it already exists. |
 | **New shortcut** | Right-click, *New*, *Shortcut* | Opens a dialog for the shortcut name (`.lnk`) and its target path. |
 | **Rename** | **F2**, or right-click one item, *Rename* | Only for a single item. The name (not the extension) is selected for you. Refused if the new name already exists. A change of letter case only (`photo.JPG` to `photo.jpg`) is allowed. |
 | **Bulk rename** | Select 2 or more items, then F2 or right-click *Bulk Rename...* | Renames many items by rules, with a preview and Undo. See [Bulk rename](#bulk-rename) below. |
@@ -571,18 +584,16 @@ A preset is a saved list of rules, in their order with all their settings, plus 
 
 | Entry | Notes |
 | --- | --- |
-| New | **First entry.** Folder, Text Document, Shortcut, Basket (see [section 17](#17-baskets)). |
-| Open | Second entry. Opens a folder, a basket, or a file in its default app. |
-| Open with | Files only. A submenu with up to **3 programs you used most for this file type** (hover for the full path; a type you have never opened this way, such as `.zip`, shows only Choose App...), then **Choose App...**, which opens a dialog with two lists: the programs Windows has registered for this file type (the ones Explorer's *Open with* offers), then **Other programs** (everything else Windows or an installer has registered, such as Notepad++); click one to open the file with it, or **Browse...** to pick any `.exe`. Microsoft Store apps are started through their app alias. Opening a file through either one counts as a use, so the list fills as you work; each file type keeps its own counts. A program that no longer exists is shown in an error and dropped from the list. The list is saved in this app (`boonsh_open_with`) and is not the same as Windows' own *Open with* list. |
+| Cut, Copy, Paste, Rename, Delete | **At the top**, as a row of small icon + text buttons, like File Explorer's command bar — the five most-used actions in one compact row instead of five full-width entries further down. Paste greys out until you've cut or copied something. Rename opens **Bulk Rename** instead when 2 or more items are selected. Delete becomes **Remove from basket** inside an opened basket (also F2 for Rename, Del for Delete). |
+| New | Folder, Text Document, Shortcut, Basket (see [section 17](#17-baskets)). Folder and Text Document are also on the **+** button in the header; either way, the new item's name opens for editing at once, selected. |
+| Open | Opens a folder, a basket, or a file in its default app. |
+| *(program name)* | Files only, and only once you've opened that file type with something before. The program you most used for this file type, shown directly above *Open with* — like File Explorer's quick pick — so reopening it is one click. |
+| Open with | Files only. Hovering opens straight to the **Recommended** programs for this file type (the ones Explorer's own *Open with* offers), with **Choose App...** at the bottom; hovering that opens **Other programs** (everything else Windows or an installer has registered, such as Notepad++) as its own flyout, with **Browse...** at the bottom to pick any `.exe`. Every program in all three lists shows its own small icon (hover a row for its full path). Microsoft Store apps are started through their app alias. Opening a file through any of these counts as a use, which is what fills the program-name row above; each file type keeps its own counts. A program that no longer exists is shown in an error and dropped from the list. The list is saved in this app (`boonsh_open_with`) and is not the same as Windows' own *Open with* list. |
 | Add to Quick Access | For folders. For files it adds the current folder instead. |
-| Cut, Copy | Show the number of items when more than one is selected. |
-| Paste | Greyed out until you've cut or copied something. |
 | Compress to ZIP | Greyed out while another zip task runs. |
 | Extract ZIP | Only when the selection includes a `.zip`. |
 | Assign to Global Var | A submenu that opens **level with this row**, with one entry per global variable, such as `{SELEC}=.\a.txt` (the value is shown once set; long values are cut with "..." and the full path is in the tooltip). Near the bottom of the window it slides up to stay visible. Click one to store the selection or the clicked item in it (see [section 9](#selec-and-dest-files-for-terminal-commands)). |
-| Rename | Only when one item is selected (also F2). |
-| Bulk Rename... | Instead of Rename when 2 or more items are selected (also F2). |
-| Delete | Shows the number of items when more than one is selected. |
+| Bulk Rename inside this folder... | Only for a single selected folder: renames the files and folders *inside* it, not the folder itself (the icon row's Rename renames the folder itself). |
 | Refresh | Reloads the folder. |
 
 **On a column header in the file panel:** Sort ascending / descending, Then sort by (add a level), Remove from the sort, date and time or date only (date columns), **Group by** (a list to tick: the ways that column can be grouped), Ungroup all, Hide this column, Choose columns (see section 4).
@@ -941,6 +952,7 @@ Add `type:folder` to a size filter and the size means **the total of all files i
 Open it with the **Eye icon** or **Ctrl+P**. It appears below the file panel and shows the **selected** file.
 
 - **Text and code files** show their contents (the first 500 KB; larger files end with a note that they were cut off). Files that can't be read as text show "Binary or unreadable file content." Folders and files with no preview show "No preview available".
+- **Markdown files** (`.md`, `.markdown`) are shown rendered — headings, bold/italic, lists, tables, code blocks, blockquotes and links — instead of the raw source. A button in the header (next to Full Screen) switches to the raw text and back. A relative image link in the file (`![x](./img/a.png)`) shows the real picture from next to the file; a link is clickable only when it's `http://` or `https://` (opens in your browser) — anything else does nothing, for safety.
 - **Images** (png, jpg, jpeg, webp, gif, bmp, svg) open in an image viewer:
 
 | Control | Key | Action |
@@ -979,7 +991,7 @@ Open it with the **Eye icon** or **Ctrl+P**. It appears below the file panel and
 
 ## 9. Terminal
 
-The right side is a real **PowerShell** terminal. boonsh uses PowerShell 7 (`pwsh`) if installed, else Windows PowerShell, else `cmd`. It uses a fixed-width font (Cascadia Code) at 12 px, remembers 50,000 lines of scrollback per command line, follows the dark or light theme, and the prompt is short: `<username> >` (or `admin >` in admin mode). The button at the top-right of the terminal header shows **User: <name>** (with **(Admin)** in an Administrator tab); click it to switch that tab's login.
+The right side is a real **PowerShell** terminal. boonsh uses PowerShell 7 (`pwsh`) if installed, else Windows PowerShell, else `cmd`. It uses a fixed-width font (JetBrains Mono) at 12 px, remembers 50,000 lines of scrollback per command line, follows the dark or light theme, and the prompt is short: `<username> >` (or `admin >` in admin mode). The button at the top-right of the terminal header shows **User: <name>** (with **(Admin)** in an Administrator tab); click it to switch that tab's login.
 
 - **Copy / cut / paste:** select text with the mouse. **Ctrl+C** copies it (with nothing selected, Ctrl+C still interrupts the running command). **Ctrl+V** pastes the clipboard at the prompt. **Ctrl+X** with a selection copies it (output text cannot be removed, so cut = copy; with no selection it goes to the shell). Right-click in the terminal for **Cut**, **Copy** and **Paste** (Cut and Copy are greyed out with no selection), and for **Explain with AI** / **Ask AI about this...**, which send the selected text to the AI Assistant (see section 16, *Ask about the command line*).
 - **Tabs:** the terminal can hold several command lines at once, one per tab, in a tab bar above the terminal header.
@@ -1514,6 +1526,7 @@ To connect any desktop application to Google Drive without an unauthorized third
   - `gdrive://<folderId>` opens any subfolder.
 - **Breadcrumb Trail**: At the top of the file panel, the breadcrumb trail shows `Google Drive > [Folder Name]`. Click **Google Drive** anytime to jump back to My Drive.
 - **Quick Access**: Pin Google Drive or any subfolder to your Quick Access bar. Right-click the folder $\rightarrow$ **Add to Quick Access**. It will appear with a blue cloud icon in the Quick Access row.
+- **Thumbnails view**: switch to the Thumbnails [view mode](#view-modes-header-icons-remembered-between-runs) (the folder/file split there applies everywhere, not only on Drive) and a Drive folder's files additionally show Drive's own content picture for Google Docs, Google Sheets and Google Slides — types the local Windows picture (used for images, video, PDF, Word and Excel) cannot make a picture of on its own. A file Drive cannot make a picture of (an unsupported type, or a very recently uploaded file Drive hasn't processed yet) still shows its icon.
 
 #### 2. Copying and Moving Files (Bidirectional Transfers)
 Open **Two file panes** (click the dual pane icon in the header, or press **Ctrl+Shift+P** and type *Two file panes*). Put a local folder on one side and Google Drive on the other side.

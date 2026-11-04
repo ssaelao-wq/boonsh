@@ -587,7 +587,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
       // Fixed-width app font (--font-mono) at the file panel's 12px; xterm needs a literal font string
       fontFamily:
         getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() ||
-        '"Cascadia Code", Consolas, "Courier New", monospace',
+        '"JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace',
       fontSize: 12,
       lineHeight: 1.15,
       theme: xtermTheme(themeRef.current),

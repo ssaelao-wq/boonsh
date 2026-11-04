@@ -22,4 +22,7 @@ export const COMPONENTS: { name: string; license: string }[] = [
   { name: 'windows (Microsoft, Rust)', license: 'MIT or Apache-2.0' },
   { name: 'serde, dirs, base64', license: 'MIT or Apache-2.0' },
   { name: 'tokio', license: 'MIT' },
+  // Not an npm/cargo dependency (gen-third-party.py doesn't see it); its own license text ships next to it
+  // at public/fonts/jetbrains-mono/OFL.txt, as the OFL requires.
+  { name: 'JetBrains Mono (monospace font)', license: 'SIL Open Font License 1.1' },
 ];

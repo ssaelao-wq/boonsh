@@ -506,6 +506,7 @@ fn item_for(path: &Path, is_dir_hint: bool, state: Option<&str>) -> FileItem {
                 ext,
                 links: None,
                 state: state.map(str::to_string),
+                thumbnail_link: None,
             }
         }
         _ => FileItem {
@@ -522,6 +523,7 @@ fn item_for(path: &Path, is_dir_hint: bool, state: Option<&str>) -> FileItem {
             is_hidden: false,
             links: None,
             state: Some("gone".to_string()),
+            thumbnail_link: None,
         },
     }
 }

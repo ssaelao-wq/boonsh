@@ -14,6 +14,7 @@ export interface FileItem {
   is_hidden: boolean;
   links?: number; // a .basket file: how many links it holds
   state?: 'gone' | 'new'; // inside a basket: nothing at the linked path / not linked yet (see basket.rs)
+  thumbnail_link?: string; // Google Drive only: Drive's own short-lived thumbnail URL for this file's content
 }
 
 export interface QuickAccessItem {

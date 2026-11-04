@@ -42,6 +42,8 @@ struct GDriveItemResponse {
     parents: Option<Vec<String>>,
     #[serde(default)]
     trashed: Option<bool>,
+    #[serde(default)]
+    thumbnail_link: Option<String>,
 }
 
 pub(crate) fn cache_folder_name(id: &str, name: &str) {
@@ -269,7 +271,7 @@ pub async fn list_gdrive_directory(raw_path: &str) -> Result<FileListResult, Str
     let mut url = url::Url::parse("https://www.googleapis.com/drive/v3/files").unwrap();
     url.query_pairs_mut()
         .append_pair("q", &query)
-        .append_pair("fields", "nextPageToken, files(id, name, mimeType, size, modifiedTime, createdTime, parents)")
+        .append_pair("fields", "nextPageToken, files(id, name, mimeType, size, modifiedTime, createdTime, parents, thumbnailLink)")
         .append_pair("pageSize", "1000")
         .append_pair("supportsAllDrives", "true")
         .append_pair("includeItemsFromAllDrives", "true");
@@ -348,6 +350,7 @@ pub async fn list_gdrive_directory(raw_path: &str) -> Result<FileListResult, Str
             is_hidden,
             links: None,
             state: None,
+            thumbnail_link: if is_dir { None } else { f.thumbnail_link },
         });
     }
 
@@ -370,6 +373,39 @@ pub async fn list_gdrive_directory(raw_path: &str) -> Result<FileListResult, Str
         total_folders,
         total_size,
     })
+}
+
+/// Fetch a Google Drive file's own thumbnail (the `thumbnailLink` from `list_gdrive_directory`)
+/// and return it as a data URL, the same shape `read_image_base64`/`get_thumbnails` return for
+/// local files. The link is short-lived and ACL-protected, so it is only ever fetched with this
+/// account's own access token, never put straight into an `<img src>` (the browser would send no
+/// Authorization header).
+#[tauri::command]
+pub async fn gdrive_fetch_thumbnail(url: String) -> Result<String, String> {
+    use base64::Engine;
+
+    let token = get_valid_access_token().await?;
+    let client = reqwest::Client::new();
+
+    let resp = send_with_retry(|| client.get(&url).bearer_auth(&token).send())
+        .await
+        .map_err(|e| format!("Failed to fetch Google Drive thumbnail: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("Google Drive thumbnail request failed: {}", resp.status()));
+    }
+
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| s.starts_with("image/"))
+        .unwrap_or("image/jpeg")
+        .to_string();
+
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(format!("data:{};base64,{}", content_type, b64))
 }
 
 /// Create a new folder on Google Drive.

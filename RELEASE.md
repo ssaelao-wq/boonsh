@@ -2,6 +2,27 @@
 
 New features and fixes of each boonsh release, newest first. Changes go under **Unreleased** as they are made, and move under a version heading when the version is bumped.
 
+## 0.10.10 (2026-11-04)
+
+### Added
+- **New toolbar button.** A **+** button in the header, next to Up / Refresh, opens a small menu with **Folder** and **Text Document** — the same destinations as the right-click *New* menu.
+- **Markdown preview.** The Preview panel now renders `.md` / `.markdown` files as formatted text (headings, bold/italic, lists, tables, code blocks, links) instead of showing the raw source, with a button to switch back to the raw text. Relative image links in the file are shown too.
+- **Thumbnails view, folders separated from files.** Folders now show as a slim strip of icon+name chips pinned to the top of the panel (it stays visible while the files below it scroll, with a ruled line marking where it ends), with files in their own section below — like Google Drive's own web view, instead of folders and files mixed into one grid of same-sized cards. This applies everywhere, not only on Google Drive.
+- **More content thumbnails.** The Thumbnails view now shows a real content picture for PDF, Word and Excel files too (the same picture Windows Explorer shows), not just images and video. On Google Drive, files also get Drive's own content picture, which additionally covers Google Docs, Google Sheets and Google Slides.
+- **Text file thumbnails.** The Thumbnails view now shows a small preview of a text file's own content, the same thing the Preview panel shows: a rendered preview (headings, bold, lists) for `.md` files, and a peek at the first lines for any other text file (`.txt`, `.sql`, `.json`, `.log`, source code, and the rest) — instead of always the file type's icon.
+
+### Changed
+- **Monospace font switched to JetBrains Mono.** Used everywhere `--font-mono` applies (the terminal, file list details, hotkey badges, and more). Bundled with the app (Regular, Italic, Bold, Bold Italic) so it renders correctly even on a PC where it isn't separately installed.
+- **Open with menu, redesigned like File Explorer.** The previously-used program for a file's type now shows directly above *Open with*, one click to reopen it. *Open with* itself opens straight to the **Recommended** programs for that file type, with **Choose App...** at the bottom; choosing it opens **Other programs** (plus **Browse...**) as its own flyout, instead of a separate dialog. Every program in all three lists now shows its own small icon.
+- **Right-click menu, shortened with an icon toolbar.** A row of icon + text buttons — **Cut, Copy, Paste, Rename, Delete** — sits at the top of the file/folder right-click menu, like File Explorer's command bar; these five no longer also take up a full-width row each further down. A button greys out when its action isn't available right now (e.g. Paste with nothing on the clipboard).
+
+### Fixed
+- Creating a new folder or text document (toolbar or right-click) now opens its name for editing immediately, selected, like File Explorer — the right-click menu used to just create it and leave it unselected.
+- Turning Dual Pane on or off no longer reopens the Rename box on whatever file or folder was already highlighted.
+- The right-click menu no longer freezes the mouse while it's open: hovering a different file still moves the highlight, and right-clicking it moves the menu there too, instead of needing to close the old menu first.
+- Thumbnails and Tiles view no longer stretch their cards to fill the window when there are only a few items in the folder — each card keeps a fixed size, with any leftover space left empty, the same whether the folder holds 3 items or 300.
+- Tiles view now shows a small image/video preview for picture and movie files, the same way Thumbnails view does, instead of always showing the file type's icon.
+
 ## 0.10.9 (2026-10-27)
 
 ### Added

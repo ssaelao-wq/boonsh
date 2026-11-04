@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { FileItem } from './types';
 
 export interface GDriveConfig {
   client_id: string;
@@ -107,6 +109,46 @@ export async function gdriveGetBreadcrumbs(path: string): Promise<GDriveBreadcru
   const chain = await invoke<GDriveBreadcrumb[]>('gdrive_get_breadcrumbs', { path });
   for (const crumb of chain) setCachedGDriveFolderName(crumb.path, crumb.name);
   return chain;
+}
+
+// Drive's own content thumbnail (images, video, PDF, Google Docs/Sheets/Slides, Word, Excel, ...), fetched
+// through gdrive_fetch_thumbnail since thumbnailLink is ACL-protected (needs our access token, not a plain
+// <img src>). Keyed by path + Date Modified so a replaced file gets a new picture. '' = Drive has none / failed.
+const gdriveThumbCache = new Map<string, string>();
+const GDRIVE_THUMB_CHUNK = 4;
+const gdriveThumbKey = (item: Pick<FileItem, 'path' | 'modified_timestamp'>) => `${item.path}|${item.modified_timestamp}`;
+
+/** Thumbnail lookup for Google Drive `items` that have a `thumbnail_link`: fetches in the background. */
+export function useGDriveThumbnails(items: FileItem[], on: boolean): (item: FileItem) => string | undefined {
+  const [, redraw] = useState(0);
+
+  useEffect(() => {
+    if (!on) return;
+    const want = items.filter((i) => !i.is_dir && i.thumbnail_link && !gdriveThumbCache.has(gdriveThumbKey(i)));
+    if (want.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < want.length && !cancelled; i += GDRIVE_THUMB_CHUNK) {
+        const part = want.slice(i, i + GDRIVE_THUMB_CHUNK);
+        await Promise.all(
+          part.map(async (item) => {
+            try {
+              const dataUrl = await invoke<string>('gdrive_fetch_thumbnail', { url: item.thumbnail_link });
+              gdriveThumbCache.set(gdriveThumbKey(item), dataUrl);
+            } catch {
+              gdriveThumbCache.set(gdriveThumbKey(item), '');
+            }
+          })
+        );
+        if (!cancelled) redraw((n) => n + 1);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [items, on]);
+
+  return (item) => (on && !item.is_dir && item.thumbnail_link ? gdriveThumbCache.get(gdriveThumbKey(item)) || undefined : undefined);
 }
 
 export async function gdriveGetFolderName(path: string): Promise<string | null> {

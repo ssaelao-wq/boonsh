@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { marked, Renderer } from 'marked';
 import { OpenWithApp, loadOpenWith, saveOpenWith, topApps, recordUse, removeApp, extOf } from '../openWith';
 import {
   AppWindow,
@@ -41,10 +42,10 @@ import {
   QrCode,
 } from 'lucide-react';
 import { isBasket, shownName } from '../basket';
-import { isGDrivePath, gdriveOpenInBrowser, getCachedGDriveFolderName } from '../gdrive';
+import { isGDrivePath, gdriveOpenInBrowser, getCachedGDriveFolderName, useGDriveThumbnails } from '../gdrive';
 import { isLanPath, shareFilesToLan, openLanIncomingFolder, getLanStatus, LanStatus } from '../lan';
 import { LanPanelEmptyView } from './LanPanelEmptyView';
-import { useFileIcons, useThumbnails } from '../fileIcons';
+import { useFileIcons, useThumbnails, useAppIcons, useTextPreviews } from '../fileIcons';
 import { isVideoExt } from '../video';
 import { fileAge, isToday, startOfToday } from '../fileAge';
 import { FileItem, ViewMode, SortOrder, ItemDetails } from '../types';
@@ -122,6 +123,7 @@ interface MainFilePanelProps {
   // outline, then the point it was released at, for App to find the drop target the same way a real drop does.
   onGDriveDragOver?: (clientX: number, clientY: number) => void;
   onGDriveDrop?: (paths: string[], clientX: number, clientY: number, shift: boolean) => void;
+  onCreateNew: (kind: 'folder' | 'file') => void;
   onCreateBasket: () => void;
   onPasteIntoBasket: (basket: string) => void;
   onRenamed: (from: string, to: string) => void;
@@ -135,6 +137,36 @@ interface MainFilePanelProps {
   otherPaneTitle?: string;
 }
 
+
+// Document types Windows commonly has a thumbnail handler for (the first page/sheet/slide), asked for in the
+// Thumbnails view the same way a video frame is; a type with no handler just falls back to its icon.
+const DOC_THUMB_EXTS = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx']);
+const IMAGE_THUMB_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'ico']);
+const MARKDOWN_THUMB_EXTS = new Set(['md', 'markdown']);
+// Types that already get a meaningful picture elsewhere (image/video/document) or their own distinct Windows
+// icon (a program, a shortcut, ...), so a text-content preview would be redundant or misleading.
+const TEXT_THUMB_SKIP_EXTS = new Set([
+  ...IMAGE_THUMB_EXTS,
+  ...DOC_THUMB_EXTS,
+  'exe', 'lnk', 'cur', 'ani', 'url', 'website', 'msc', 'cpl', 'scr', 'appref-ms',
+]);
+// Whether `item` should try a text-content preview in the Thumbnails view, the same way the Preview panel
+// tries `read_text_file` on anything that isn't an image or video: the backend's own NUL-byte check (see
+// `read_text_previews`) is what actually decides binary vs. text, this just skips types with a better picture.
+const wantsTextThumb = (item: FileItem) =>
+  !item.is_dir && !item.state && !isBasket(item) && !isVideoExt(item.ext) && !TEXT_THUMB_SKIP_EXTS.has(item.ext.toLowerCase());
+
+/** A tiny rendered-markdown preview for a Thumbnails-view card: like the Preview panel's own renderer, but with
+ * images skipped (not worth another round trip for a picture this small). */
+const markdownThumbHtml = (text: string): string => {
+  try {
+    const renderer = new Renderer();
+    renderer.image = () => '';
+    return marked.parse(text, { renderer, gfm: true, async: false }) as string;
+  } catch {
+    return '';
+  }
+};
 
 const ImageThumbnail: React.FC<{
   path: string;
@@ -238,6 +270,7 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
   onFileDragStart,
   onGDriveDragOver,
   onGDriveDrop,
+  onCreateNew,
   onCreateBasket,
   onPasteIntoBasket,
   onRenamed,
@@ -261,12 +294,32 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
   const [showNewSubmenu, setShowNewSubmenu] = useState<boolean>(false);
   const [showVarSubmenu, setShowVarSubmenu] = useState<boolean>(false);
   const [showOpenWith, setShowOpenWith] = useState<boolean>(false);
-  const [appPicker, setAppPicker] = useState<{ item: FileItem; apps: { path: string; name: string; recommended: boolean }[] | null } | null>(null);
+  const [showChooseApp, setShowChooseApp] = useState<boolean>(false);
+  // Programs Windows lists for the right-clicked file's type (recommended + other), fetched once when "Open
+  // with" is hovered; the same list backs both its Recommended section and the "Choose App..." > Other
+  // programs flyout, so there is only one `list_app_handlers` call per item.
+  const [openWithHandlers, setOpenWithHandlers] = useState<{ item: FileItem; apps: { path: string; name: string; recommended: boolean }[] | null } | null>(null);
   const [openWithApps, setOpenWithApps] = useState<OpenWithApp[]>(loadOpenWith);
   useEffect(() => {
     setShowVarSubmenu(false);
     setShowOpenWith(false);
+    setShowChooseApp(false);
   }, [contextMenu]);
+  // The item context menu has no overlay (see its render below), so the mouse can keep moving the hover
+  // highlight and right-click a different row while it's open, like File Explorer. This closes it on a
+  // click/right-click anywhere else; a click inside the menu is left to that item's own handler, and a
+  // right-click on another row or the background opens a new one in its place (their own onContextMenu).
+  useEffect(() => {
+    if (!contextMenu) return;
+    const closeMenuOnOutsideMouseDown = (e: MouseEvent) => {
+      const menuEl = menuPos.ref.current;
+      if (menuEl && menuEl.contains(e.target as Node)) return;
+      setContextMenu(null);
+      setShowNewSubmenu(false);
+    };
+    window.addEventListener('mousedown', closeMenuOnOutsideMouseDown);
+    return () => window.removeEventListener('mousedown', closeMenuOnOutsideMouseDown);
+  }, [contextMenu, menuPos.ref]);
   // The submenu opens level with its row; near the bottom of the window, slide it up so it stays visible
   const varSubmenuRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -351,8 +404,22 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
 
   // the icon Windows shows for each file (the program that opens it), at the size this view draws icons
   const windowsIcon = useFileIcons(items, viewMode === 'thumbnails' ? 36 : viewMode === 'tiles' ? 28 : 16, colPrefs.windowsIcons);
-  // a frame of each movie in the Thumbnails view (Explorer's thumbnail), instead of the player's icon
-  const videoThumb = useThumbnails(items, (i) => !i.is_dir && isVideoExt(i.ext), 128, viewMode === 'thumbnails');
+  // a frame of each movie in the Thumbnails/Tiles view (Explorer's thumbnail), instead of the player's icon
+  const videoThumb = useThumbnails(items, (i) => !i.is_dir && isVideoExt(i.ext), 128, viewMode === 'thumbnails' || viewMode === 'tiles');
+  // Windows' own thumbnail (the first page/sheet/slide) for common documents in the Thumbnails view, the same
+  // picture Explorer shows for these — only asked for in Thumbnails view, where there is room for it to matter
+  const docThumb = useThumbnails(
+    items,
+    (i) => !i.is_dir && DOC_THUMB_EXTS.has(i.ext.toLowerCase()),
+    128,
+    viewMode === 'thumbnails'
+  );
+  // Google Drive's own content thumbnail (images, video, PDF, Docs/Sheets/Slides, Word, Excel, ...) in the
+  // Thumbnails view, since those files have no local path for the Windows APIs above to draw a picture from
+  const gdriveThumb = useGDriveThumbnails(items, viewMode === 'thumbnails' && isGDrivePath(currentPath));
+  // A peek at a text file's own content in the Thumbnails view (the same idea as a video frame, for the many
+  // types Windows has no thumbnail handler for), the same as the Preview panel's own "try it as text" fallback
+  const textPreview = useTextPreviews(items, wantsTextThumb, viewMode === 'thumbnails');
 
   // whether this plain file or folder was modified today (not a basket, not a gone/new basket item: those
   // already carry their own colour, which stays untouched)
@@ -529,18 +596,6 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
     else onOpenFile(item);
   };
 
-  // Helper for generating unique filenames
-  const getUniqueName = (baseName: string, ext: string = '') => {
-    let name = ext ? `${baseName}.${ext}` : baseName;
-    let count = 1;
-    const existingNames = items.map((i) => i.name.toLowerCase());
-    while (existingNames.includes(name.toLowerCase())) {
-      count++;
-      name = ext ? `${baseName} (${count}).${ext}` : `${baseName} (${count})`;
-    }
-    return name;
-  };
-
   // Unified Context Menu Trigger for Files and Folders (Selected or Unselected)
   const handleItemContextMenu = (e: React.MouseEvent, item: FileItem) => {
     e.preventDefault();
@@ -579,7 +634,6 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
   // Open with: start the file in a chosen program and count the use (the menu lists the most used ones)
   const openWithApp = (item: FileItem, appPath: string, appName: string) => {
     setContextMenu(null);
-    setAppPicker(null);
     invoke('open_with_app', { app: appPath, path: item.path })
       .then(() => {
         const next = recordUse(openWithApps, appPath, appName, extOf(item.name));
@@ -594,18 +648,23 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
       });
   };
 
-  // Choose App: a dialog with the programs Windows lists for this file type (apps = null while loading)
-  const chooseApp = (item: FileItem) => {
-    setContextMenu(null);
-    setAppPicker({ item, apps: null });
-    invoke<{ path: string; name: string; recommended: boolean }[]>('list_app_handlers', { ext: extOf(item.name) })
-      .then((apps) => setAppPicker((cur) => (cur && cur.item === item ? { item, apps } : cur)))
-      .catch(() => setAppPicker((cur) => (cur && cur.item === item ? { item, apps: [] } : cur)));
+  // "Open with" hover: load the programs Windows lists for this file type once (apps = null while loading),
+  // so its Recommended section and the nested "Other programs" flyout both have the list without a second call.
+  const openWithHover = (item: FileItem) => {
+    setShowNewSubmenu(false);
+    setShowVarSubmenu(false);
+    setShowOpenWith(true);
+    if (openWithHandlers?.item !== item) {
+      setOpenWithHandlers({ item, apps: null });
+      invoke<{ path: string; name: string; recommended: boolean }[]>('list_app_handlers', { ext: extOf(item.name) })
+        .then((apps) => setOpenWithHandlers((cur) => (cur && cur.item === item ? { item, apps } : cur)))
+        .catch(() => setOpenWithHandlers((cur) => (cur && cur.item === item ? { item, apps: [] } : cur)));
+    }
   };
 
   // "Browse...": any program from a file dialog
   const browseApp = (item: FileItem) => {
-    setAppPicker(null);
+    setContextMenu(null);
     invoke<[string, string] | null>('pick_app')
       .then((app) => {
         if (app) openWithApp(item, app[0], app[1]);
@@ -613,28 +672,17 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
       .catch((err) => alert(String(err)));
   };
 
+  // Creates with a free name, then immediately opens the Rename box on it, selected, like File Explorer.
   const handleCreateFolder = () => {
     setContextMenu(null);
     setShowNewSubmenu(false);
-    if (!currentPath) return;
-    const folderName = getUniqueName('New folder');
-    invoke<string>('create_new_folder', { parentDir: currentPath, name: folderName })
-      .then(() => {
-        onRefresh?.();
-      })
-      .catch((err) => alert(err));
+    onCreateNew('folder');
   };
 
   const handleCreateTextFile = () => {
     setContextMenu(null);
     setShowNewSubmenu(false);
-    if (!currentPath) return;
-    const fileName = getUniqueName('New Text Document', 'txt');
-    invoke<string>('create_new_file', { parentDir: currentPath, name: fileName })
-      .then(() => {
-        onRefresh?.();
-      })
-      .catch((err) => alert(err));
+    onCreateNew('file');
   };
 
   const handleOpenShortcutModal = () => {
@@ -699,9 +747,15 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
     setShowRenameModal({ item, newName: isBasket(item) ? real.replace(/\.basket$/i, '') : real });
   };
 
-  // F2 with exactly one item selected (App bumps renameTrigger) opens the same box as right-click, Rename
+  // F2 / New folder / New file (App bumps renameTrigger) opens the same box as right-click, Rename. Compared
+  // against a ref, not just "renameTrigger !== 0": toggling Dual Pane remounts this component (single-pane and
+  // dual-pane are separate branches in App.tsx), and a fresh mount must treat an already-bumped renameTrigger it
+  // inherits as a prop as the current baseline, not as a brand-new trigger to replay on whatever is highlighted.
+  const seenRenameTriggerRef = useRef(renameTrigger);
   useEffect(() => {
-    if (renameTrigger === 0 || !active) return;
+    if (renameTrigger === seenRenameTriggerRef.current) return;
+    seenRenameTriggerRef.current = renameTrigger;
+    if (!active) return;
     const selected = items.filter((i) => selectedPaths.has(i.path));
     if (selected.length === 1) handleOpenRenameModal(selected[0]);
   }, [renameTrigger]);
@@ -765,6 +819,156 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
     action();
   };
 
+  // "Open with" menu data: the previously-used app for this file's extension (shown directly above "Open
+  // with", like File Explorer's quick pick), and the Recommended / Other programs split of the fetched list.
+  const canOpenWith = !!contextMenu?.item && !contextMenu.item.is_dir && !isBasket(contextMenu.item) && !isGDrivePath(contextMenu.item.path);
+  const previousApp = canOpenWith ? topApps(openWithApps, extOf(contextMenu!.item!.name), 1)[0] : undefined;
+  const handlersForItem = contextMenu?.item && openWithHandlers?.item === contextMenu.item ? openWithHandlers.apps : null;
+  const handlersLoading = handlersForItem === null;
+  const recommendedApps = handlersForItem ? handlersForItem.filter((a) => a.recommended) : [];
+  const otherApps = handlersForItem ? handlersForItem.filter((a) => !a.recommended) : [];
+  const appIconPaths = [...(previousApp ? [previousApp.path] : []), ...(handlersForItem ?? []).map((a) => a.path)];
+  const appIconOf = useAppIcons(appIconPaths, 13);
+  const appIcon = (path: string) => {
+    const url = appIconOf(path);
+    return url ? (
+      <img src={url} width={13} height={13} style={{ flexShrink: 0, borderRadius: 2 }} />
+    ) : (
+      <AppWindow size={13} style={{ color: 'var(--text-muted)' }} />
+    );
+  };
+
+  // One Thumbnails-view card: a real picture when one is available (a local image/video/document, or on
+  // Google Drive Drive's own content thumbnail for images, video, PDF, Docs/Sheets/Slides, Word, Excel, ...),
+  // else the icon.
+  const renderThumbCard = (item: FileItem) => {
+    const isSelected = selectedPaths.has(item.path);
+    const isImage = !item.is_dir && IMAGE_THUMB_EXTS.has(item.ext.toLowerCase());
+    const shellPic = videoThumb(item) || docThumb(item);
+    const drivePic = gdriveThumb(item);
+    const textPic = textPreview(item);
+    const isMarkdownPic = !!textPic && MARKDOWN_THUMB_EXTS.has(item.ext.toLowerCase());
+    return (
+      <div
+        key={item.path}
+        className={`grid-card ${isSelected ? 'selected' : ''} ${cutSet.has(item.path) ? 'cut' : ''} ${rowExtra(item)}`}
+        {...basketDropProps(item)}
+        onClick={(e) => handleRowClick(e, item)}
+        onMouseDown={(e) => handleRowMouseDown(e, item)}
+        onDoubleClick={() => openItem(item)}
+        onContextMenu={(e) => handleItemContextMenu(e, item)}
+        draggable
+        onDragStart={(e) => handleDragStart(e, item)}
+        title={shownName(item)}
+      >
+        <div className="grid-card-thumb">
+          {shellPic ? (
+            <img src={shellPic} alt={item.name} className="grid-thumb-img" draggable={false} />
+          ) : drivePic ? (
+            <img src={drivePic} alt={item.name} className="grid-thumb-img" draggable={false} />
+          ) : isImage ? (
+            <ImageThumbnail path={item.path} name={item.name} fallbackIcon={getFileIcon(item, 36)} />
+          ) : isMarkdownPic ? (
+            <div className="grid-thumb-text" dangerouslySetInnerHTML={{ __html: markdownThumbHtml(textPic) }} />
+          ) : textPic ? (
+            <pre className="grid-thumb-text">{textPic}</pre>
+          ) : (
+            getFileIcon(item, 36)
+          )}
+        </div>
+        <div className="grid-card-name" style={nameIsOrange(item) ? { color: 'var(--tree-folder-today-stroke)' } : undefined}>
+          {shownName(item)}
+        </div>
+      </div>
+    );
+  };
+
+  // The Thumbnails view's grid, for any folder (local, basket, LAN or Google Drive): a slim folder strip
+  // pinned at the top (stays visible while the files below it scroll, like Google Drive's own web view),
+  // files as content-thumbnail cards in their own section underneath, with a ruled line between the two so
+  // files never look like they continue the folder row.
+  const renderThumbnailsSplitGrid = () => {
+    const folders = items.filter((i) => i.is_dir);
+    const files = items.filter((i) => !i.is_dir);
+    return (
+      <div className="file-grid-split" onClick={handleBackgroundClick}>
+        {isLanPath(currentPath) && items.length === 0 && (
+          <div style={{ textAlign: 'center', padding: '40px 24px', color: 'var(--text-muted)' }}>
+            <div style={{ maxWidth: 440, margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+              <div style={{
+                width: 44,
+                height: 44,
+                borderRadius: '50%',
+                background: 'rgba(16, 185, 129, 0.12)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#10b981',
+              }}>
+                <Smartphone size={22} />
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-main)' }}>
+                Mobile Drop is Ready to Transfer
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.5, textAlign: 'center' }}>
+                <div><b>📤 Send to Mobile:</b> Select files in your other pane and press <b>F5 (Copy)</b> or drag them here.</div>
+                <div style={{ marginTop: 4 }}><b>📥 Receive on Notebook:</b> On your phone screen, tap <b>"Choose Photo or File"</b>. Received files save to: <b>{lanStatus?.incoming_label || 'Downloads'}</b>.</div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                <button className="lan-panel-btn" onClick={() => openLanIncomingFolder()}>
+                  <FolderOpen size={12} />
+                  <span>Open {lanStatus?.incoming_label || 'Downloads'}</span>
+                </button>
+                <button className="lan-panel-btn" onClick={() => setShowLanQr(true)}>
+                  <QrCode size={12} />
+                  <span>Show QR Code</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {folders.length > 0 && (
+          <div className="folder-strip-sticky">
+            <div className="grid-section-label">Folders</div>
+            <div className="folder-strip-row">
+              {folders.map((item) => {
+                const isSelected = selectedPaths.has(item.path);
+                return (
+                  <div
+                    key={item.path}
+                    className={`folder-chip ${isSelected ? 'selected' : ''} ${rowExtra(item)}`}
+                    {...basketDropProps(item)}
+                    onClick={(e) => handleRowClick(e, item)}
+                    onMouseDown={(e) => handleRowMouseDown(e, item)}
+                    onDoubleClick={() => openItem(item)}
+                    onContextMenu={(e) => handleItemContextMenu(e, item)}
+                    draggable
+                    onDragStart={(e) => handleDragStart(e, item)}
+                    title={shownName(item)}
+                  >
+                    <span className="folder-chip-icon">{getFileIcon(item, 16)}</span>
+                    <span
+                      className="folder-chip-name"
+                      style={nameIsOrange(item) ? { color: 'var(--tree-folder-today-stroke)' } : undefined}
+                    >
+                      {shownName(item)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {files.length > 0 && (
+          <div className="files-section">
+            <div className="grid-section-label">Files</div>
+            <div className="file-grid file-grid-nested">{files.map((item) => renderThumbCard(item))}</div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div
       className="main-file-panel"
@@ -822,88 +1026,7 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
       {isLanPath(currentPath) && showLanQr ? (
         <LanPanelEmptyView onRefresh={onRefresh} onShowFiles={() => setShowLanQr(false)} />
       ) : viewMode === 'thumbnails' ? (
-        <div className="file-grid" onClick={handleBackgroundClick}>
-          {isLanPath(currentPath) && items.length === 0 && (
-            <div style={{ textAlign: 'center', padding: '40px 24px', color: 'var(--text-muted)', width: '100%', gridColumn: '1 / -1' }}>
-              <div style={{ maxWidth: 440, margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-                <div style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: '50%',
-                  background: 'rgba(16, 185, 129, 0.12)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#10b981',
-                }}>
-                  <Smartphone size={22} />
-                </div>
-                <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-main)' }}>
-                  Mobile Drop is Ready to Transfer
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.5, textAlign: 'center' }}>
-                  <div><b>📤 Send to Mobile:</b> Select files in your other pane and press <b>F5 (Copy)</b> or drag them here.</div>
-                  <div style={{ marginTop: 4 }}><b>📥 Receive on Notebook:</b> On your phone screen, tap <b>"Choose Photo or File"</b>. Received files save to: <b>{lanStatus?.incoming_label || 'Downloads'}</b>.</div>
-                </div>
-                <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                  <button
-                    className="lan-panel-btn"
-                    onClick={() => openLanIncomingFolder()}
-                  >
-                    <FolderOpen size={12} />
-                    <span>Open {lanStatus?.incoming_label || 'Downloads'}</span>
-                  </button>
-                  <button
-                    className="lan-panel-btn"
-                    onClick={() => setShowLanQr(true)}
-                  >
-                    <QrCode size={12} />
-                    <span>Show QR Code</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-          {items.map((item) => {
-            const isSelected = selectedPaths.has(item.path);
-            const isImage =
-              !item.is_dir &&
-              ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'ico'].includes(
-                item.ext.toLowerCase()
-              );
-            return (
-              <div
-                key={item.path}
-                className={`grid-card ${isSelected ? 'selected' : ''} ${cutSet.has(item.path) ? 'cut' : ''} ${rowExtra(item)}`}
-                {...basketDropProps(item)}
-                onClick={(e) => handleRowClick(e, item)}
-                onMouseDown={(e) => handleRowMouseDown(e, item)}
-                onDoubleClick={() => openItem(item)}
-                onContextMenu={(e) => handleItemContextMenu(e, item)}
-                draggable
-                onDragStart={(e) => handleDragStart(e, item)}
-                title={shownName(item)}
-              >
-                <div className="grid-card-thumb">
-                  {videoThumb(item) ? (
-                    <img src={videoThumb(item)} alt={item.name} className="grid-thumb-img" draggable={false} />
-                  ) : isImage ? (
-                    <ImageThumbnail
-                      path={item.path}
-                      name={item.name}
-                      fallbackIcon={getFileIcon(item, 36)}
-                    />
-                  ) : (
-                    getFileIcon(item, 36)
-                  )}
-                </div>
-                <div className="grid-card-name" style={nameIsOrange(item) ? { color: 'var(--tree-folder-today-stroke)' } : undefined}>
-                  {shownName(item)}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        renderThumbnailsSplitGrid()
       ) : viewMode === 'tiles' ? (
         <div className="file-tiles-grid" onClick={handleBackgroundClick}>
           {isLanPath(currentPath) && items.length === 0 && (
@@ -956,6 +1079,11 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
               : item.ext
               ? `${item.ext.toUpperCase()} File`
               : 'File';
+            const isImage =
+              !item.is_dir &&
+              ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'ico'].includes(
+                item.ext.toLowerCase()
+              );
             return (
               <div
                 key={item.path}
@@ -968,7 +1096,19 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
                 draggable
                 onDragStart={(e) => handleDragStart(e, item)}
               >
-                <div className="tile-icon">{getFileIcon(item, 28)}</div>
+                <div className="tile-thumb">
+                  {videoThumb(item) ? (
+                    <img src={videoThumb(item)} alt={item.name} draggable={false} />
+                  ) : isImage ? (
+                    <ImageThumbnail
+                      path={item.path}
+                      name={item.name}
+                      fallbackIcon={getFileIcon(item, 28)}
+                    />
+                  ) : (
+                    getFileIcon(item, 28)
+                  )}
+                </div>
                 <div className="tile-info">
                   <div
                     className="tile-name"
@@ -1385,16 +1525,10 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
         );
       })()}
 
-      {/* Unified Custom Right-Click Context Menu Popup */}
+      {/* Unified Custom Right-Click Context Menu Popup: no overlay here, so the mouse can keep moving the
+          hover highlight and right-click a different row while this is open, like File Explorer. A click
+          or right-click outside it is handled by the window listener above (closeMenuOnOutsideMouseDown). */}
       {contextMenu && (
-        <>
-          <div
-            className="context-menu-overlay"
-            onClick={() => {
-              setContextMenu(null);
-              setShowNewSubmenu(false);
-            }}
-          />
           <div className="context-menu" ref={menuPos.ref} style={menuPos.style}>
             {contextMenu.item?.state ? (
               // A gone or new item in a basket: only the user's decision about its link
@@ -1440,6 +1574,46 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
               })()
             ) : (
             <>
+            {/* Icon + text row (Cut, Copy, Paste, Rename, Delete), like File Explorer's command bar: the five
+                most-used actions in one compact row, so they don't also need full-width rows further down. */}
+            {contextMenu.item && (
+              <>
+                <div className="context-menu-toolbar">
+                  <div className="context-menu-toolbar-btn" title="Cut" onClick={runMenuAction(onCut)}>
+                    <Scissors size={16} />
+                    <span>Cut</span>
+                  </div>
+                  <div className="context-menu-toolbar-btn" title="Copy" onClick={runMenuAction(onCopy)}>
+                    <Copy size={16} />
+                    <span>Copy</span>
+                  </div>
+                  <div
+                    className={`context-menu-toolbar-btn ${canPaste ? '' : 'disabled'}`}
+                    title="Paste"
+                    onClick={canPaste ? runMenuAction(onPaste) : undefined}
+                  >
+                    <ClipboardPaste size={16} />
+                    <span>Paste</span>
+                  </div>
+                  <div
+                    className="context-menu-toolbar-btn"
+                    title="Rename"
+                    onClick={() =>
+                      selectionCount > 1 ? runMenuAction(onBulkRename)() : handleOpenRenameModal(contextMenu.item!)
+                    }
+                  >
+                    <Edit3 size={16} />
+                    <span>Rename</span>
+                  </div>
+                  <div className="context-menu-toolbar-btn" title="Delete" onClick={runMenuAction(onDeleteSelection)}>
+                    {basketMode ? <Unlink size={16} /> : <Trash2 size={16} />}
+                    <span>Delete</span>
+                  </div>
+                </div>
+                <div className="context-menu-divider" />
+              </>
+            )}
+
             {/* New Submenu Trigger (a basket holds only links, and Mobile Drop has no folders: nothing new is
                 made inside either) */}
             {!basketMode && !isLanPath(currentPath) && (
@@ -1553,14 +1727,26 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
               </div>
             )}
 
-            {contextMenu.item && !contextMenu.item.is_dir && !isBasket(contextMenu.item) && !isGDrivePath(contextMenu.item.path) && (
+            {previousApp && (
               <div
                 className="context-menu-item"
+                title={previousApp.path}
                 onMouseEnter={() => {
-                  setShowOpenWith(true);
                   setShowNewSubmenu(false);
                   setShowVarSubmenu(false);
+                  setShowOpenWith(false);
                 }}
+                onClick={() => openWithApp(contextMenu.item!, previousApp.path, previousApp.name)}
+              >
+                {appIcon(previousApp.path)}
+                <span>{previousApp.name}</span>
+              </div>
+            )}
+
+            {canOpenWith && (
+              <div
+                className="context-menu-item"
+                onMouseEnter={() => openWithHover(contextMenu.item!)}
                 // a submenu closes when the pointer leaves its row (it overlaps the row, so moving into it keeps it open)
                 onMouseLeave={() => setShowOpenWith(false)}
                 onClick={() => setShowOpenWith(!showOpenWith)}
@@ -1574,20 +1760,62 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
 
                 {showOpenWith && (
                   <div className={menuPos.submenuClass} onClick={(e) => e.stopPropagation()}>
-                    {topApps(openWithApps, extOf(contextMenu.item.name)).map((a) => (
-                      <div
-                        key={a.path}
-                        className="context-menu-item"
-                        title={a.path}
-                        onClick={() => openWithApp(contextMenu.item!, a.path, a.name)}
-                      >
-                        <AppWindow size={13} style={{ color: 'var(--text-muted)' }} />
-                        <span>{a.name}</span>
+                    {handlersLoading && <div className="app-picker-empty">Looking for programs...</div>}
+                    {!handlersLoading && recommendedApps.length === 0 && (
+                      <div className="app-picker-empty">No recommended programs</div>
+                    )}
+                    {!handlersLoading &&
+                      recommendedApps.map((a) => (
+                        <div
+                          key={a.path}
+                          className="context-menu-item"
+                          title={a.path}
+                          onClick={() => openWithApp(contextMenu.item!, a.path, a.name)}
+                        >
+                          {appIcon(a.path)}
+                          <span>{a.name}</span>
+                        </div>
+                      ))}
+                    <div className="context-menu-divider" />
+                    <div
+                      className="context-menu-item"
+                      onMouseEnter={() => setShowChooseApp(true)}
+                      onMouseLeave={() => setShowChooseApp(false)}
+                      onClick={() => setShowChooseApp(!showChooseApp)}
+                      style={{ justifyContent: 'space-between' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <FolderSearch size={13} style={{ color: 'var(--text-muted)' }} />
+                        <span>Choose App...</span>
                       </div>
-                    ))}
-                    <div className="context-menu-item" onClick={() => chooseApp(contextMenu.item!)}>
-                      <FolderSearch size={13} style={{ color: 'var(--text-muted)' }} />
-                      <span>Choose App...</span>
+                      <ChevronRight size={13} style={{ color: 'var(--text-dim)' }} />
+
+                      {showChooseApp && (
+                        <div className={menuPos.submenuClass} onClick={(e) => e.stopPropagation()}>
+                          <div className="app-picker-heading">Other programs</div>
+                          {handlersLoading && <div className="app-picker-empty">Looking for programs...</div>}
+                          {!handlersLoading && otherApps.length === 0 && (
+                            <div className="app-picker-empty">None found. Use Browse...</div>
+                          )}
+                          {!handlersLoading &&
+                            otherApps.map((a) => (
+                              <div
+                                key={a.path}
+                                className="context-menu-item"
+                                title={a.path}
+                                onClick={() => openWithApp(contextMenu.item!, a.path, a.name)}
+                              >
+                                {appIcon(a.path)}
+                                <span>{a.name}</span>
+                              </div>
+                            ))}
+                          <div className="context-menu-divider" />
+                          <div className="context-menu-item" onClick={() => browseApp(contextMenu.item!)}>
+                            <FolderSearch size={13} style={{ color: 'var(--text-muted)' }} />
+                            <span>Browse...</span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1616,46 +1844,38 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
               </>
             )}
 
-            <div className="context-menu-divider" />
+            {/* Cut, Copy and plain Paste moved into the icon row above when an item was clicked; on empty
+                space (no item) Paste still needs its own row, since the icon row doesn't show there. */}
+            {(!contextMenu.item ||
+              onCopyToOtherPane ||
+              (!basketMode && contextMenu.item && isBasket(contextMenu.item))) && <div className="context-menu-divider" />}
 
-            {contextMenu.item && (
+            {contextMenu.item && onCopyToOtherPane && (
               <>
-                <div className="context-menu-item" onClick={runMenuAction(onCut)}>
-                  <Scissors size={13} style={{ color: 'var(--text-muted)' }} />
-                  <span>Cut{selectionCount > 1 ? ` (${selectionCount} items)` : ''}</span>
-                  <span className="context-menu-shortcut">Ctrl+X</span>
+                <div className="context-menu-item" onClick={runMenuAction(onCopyToOtherPane)}>
+                  <Copy size={13} style={{ color: '#f59e0b' }} />
+                  <span>{otherPaneTitle ? `Copy to ${otherPaneTitle}` : 'Copy to other pane'}{selectionCount > 1 ? ` (${selectionCount} items)` : ''}</span>
+                  <span className="context-menu-shortcut">F5</span>
                 </div>
-                <div className="context-menu-item" onClick={runMenuAction(onCopy)}>
-                  <Copy size={13} style={{ color: 'var(--text-muted)' }} />
-                  <span>Copy{selectionCount > 1 ? ` (${selectionCount} items)` : ''}</span>
-                  <span className="context-menu-shortcut">Ctrl+C</span>
-                </div>
-                {onCopyToOtherPane && (
-                  <>
-                    <div className="context-menu-item" onClick={runMenuAction(onCopyToOtherPane)}>
-                      <Copy size={13} style={{ color: '#f59e0b' }} />
-                      <span>{otherPaneTitle ? `Copy to ${otherPaneTitle}` : 'Copy to other pane'}{selectionCount > 1 ? ` (${selectionCount} items)` : ''}</span>
-                      <span className="context-menu-shortcut">F5</span>
-                    </div>
-                    {onMoveToOtherPane && (
-                      <div className="context-menu-item" onClick={runMenuAction(onMoveToOtherPane)}>
-                        <ArrowRightLeft size={13} style={{ color: '#f59e0b' }} />
-                        <span>{otherPaneTitle ? `Move to ${otherPaneTitle}` : 'Move to other pane'}{selectionCount > 1 ? ` (${selectionCount} items)` : ''}</span>
-                        <span className="context-menu-shortcut">F6</span>
-                      </div>
-                    )}
-                  </>
+                {onMoveToOtherPane && (
+                  <div className="context-menu-item" onClick={runMenuAction(onMoveToOtherPane)}>
+                    <ArrowRightLeft size={13} style={{ color: '#f59e0b' }} />
+                    <span>{otherPaneTitle ? `Move to ${otherPaneTitle}` : 'Move to other pane'}{selectionCount > 1 ? ` (${selectionCount} items)` : ''}</span>
+                    <span className="context-menu-shortcut">F6</span>
+                  </div>
                 )}
               </>
             )}
-            <div
-              className={`context-menu-item ${canPaste ? '' : 'disabled'}`}
-              onClick={canPaste ? runMenuAction(onPaste) : undefined}
-            >
-              <ClipboardPaste size={13} style={{ color: 'var(--text-muted)' }} />
-              <span>{basketMode ? 'Paste as links' : 'Paste'}</span>
-              <span className="context-menu-shortcut">Ctrl+V</span>
-            </div>
+            {!contextMenu.item && (
+              <div
+                className={`context-menu-item ${canPaste ? '' : 'disabled'}`}
+                onClick={canPaste ? runMenuAction(onPaste) : undefined}
+              >
+                <ClipboardPaste size={13} style={{ color: 'var(--text-muted)' }} />
+                <span>Paste</span>
+                <span className="context-menu-shortcut">Ctrl+V</span>
+              </div>
+            )}
             {!basketMode && contextMenu.item && isBasket(contextMenu.item) && (
               <div
                 className={`context-menu-item ${canPaste ? '' : 'disabled'}`}
@@ -1744,61 +1964,26 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
               </>
             )}
 
-            {contextMenu.item && (
-              <>
-                <div className="context-menu-divider" />
-                {selectionCount <= 1 ? (
-                  <>
-                    <div
-                      className="context-menu-item"
-                      onClick={() => handleOpenRenameModal(contextMenu.item!)}
-                    >
-                      <Edit3 size={13} style={{ color: 'var(--text-muted)' }} />
-                      <span>Rename</span>
-                      <span className="context-menu-shortcut">F2</span>
-                    </div>
-                    {contextMenu.item.is_dir && (
-                      <div className="context-menu-item" onClick={runMenuAction(onBulkRename)} title="Rename the files and folders inside this folder">
-                        <Edit3 size={13} style={{ color: 'var(--text-muted)' }} />
-                        <span>Bulk Rename inside this folder...</span>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="context-menu-item" onClick={runMenuAction(onBulkRename)}>
-                    <Edit3 size={13} style={{ color: 'var(--text-muted)' }} />
-                    <span>Bulk Rename... ({selectionCount} items)</span>
-                    <span className="context-menu-shortcut">F2</span>
-                  </div>
-                )}
-                {basketMode ? (
-                  <>
-                    <div
-                      className="context-menu-item"
-                      onClick={runMenuAction(onDeleteSelection)}
-                      title="Remove the link from the basket; the file stays where it is"
-                    >
-                      <Unlink size={13} style={{ color: 'var(--text-muted)' }} />
-                      <span>Remove from basket{selectionCount > 1 ? ` (${selectionCount} items)` : ''}</span>
-                      <span className="context-menu-shortcut">Del</span>
-                    </div>
-                    <div
-                      className="context-menu-item"
-                      onClick={runMenuAction(onBasketDeleteFiles)}
-                      title="Move the real files to the Recycle Bin (only the linked items) and remove their links"
-                    >
-                      <Trash2 size={13} style={{ color: 'var(--text-muted)' }} />
-                      <span>Delete files (Recycle Bin)...</span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="context-menu-item" onClick={runMenuAction(onDeleteSelection)}>
-                    <Trash2 size={13} style={{ color: 'var(--text-muted)' }} />
-                    <span>Delete{selectionCount > 1 ? ` (${selectionCount} items)` : ''}</span>
-                    <span className="context-menu-shortcut">Del</span>
-                  </div>
-                )}
-              </>
+            {/* Plain Rename / Bulk Rename and plain Delete / Remove from basket moved into the icon row
+                above; only the extra actions that row has no room for stay as full rows here. */}
+            {contextMenu.item && (selectionCount <= 1 && contextMenu.item.is_dir || basketMode) && (
+              <div className="context-menu-divider" />
+            )}
+            {contextMenu.item && selectionCount <= 1 && contextMenu.item.is_dir && (
+              <div className="context-menu-item" onClick={runMenuAction(onBulkRename)} title="Rename the files and folders inside this folder">
+                <Edit3 size={13} style={{ color: 'var(--text-muted)' }} />
+                <span>Bulk Rename inside this folder...</span>
+              </div>
+            )}
+            {contextMenu.item && basketMode && (
+              <div
+                className="context-menu-item"
+                onClick={runMenuAction(onBasketDeleteFiles)}
+                title="Move the real files to the Recycle Bin (only the linked items) and remove their links"
+              >
+                <Trash2 size={13} style={{ color: 'var(--text-muted)' }} />
+                <span>Delete files (Recycle Bin)...</span>
+              </div>
             )}
 
             <div className="context-menu-divider" />
@@ -1816,7 +2001,6 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
             </>
             )}
           </div>
-        </>
       )}
 
       {/* Rename Modal */}
@@ -1858,56 +2042,6 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* Choose App: programs Windows lists for this file type */}
-      {appPicker && (
-        <div className="modal-overlay" onClick={() => setAppPicker(null)}>
-          <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">Open with</div>
-            <div className="modal-body">
-              <span className="modal-label" title={appPicker.item.path}>
-                Choose a program to open {appPicker.item.name}:
-              </span>
-              <div className="app-picker-list">
-                {appPicker.apps === null && <div className="app-picker-empty">Looking for programs...</div>}
-                {appPicker.apps !== null && appPicker.apps.length === 0 && (
-                  <div className="app-picker-empty">Windows lists no program for this file type. Use Browse...</div>
-                )}
-                {[true, false].map((rec) => {
-                  const group = (appPicker.apps ?? []).filter((a) => a.recommended === rec);
-                  if (group.length === 0) return null;
-                  return (
-                    <React.Fragment key={String(rec)}>
-                      <div className="app-picker-heading">
-                        {rec ? `Recommended for .${extOf(appPicker.item.name)}` : 'Other programs'}
-                      </div>
-                      {group.map((a) => (
-                        <div
-                          key={a.path}
-                          className="context-menu-item app-picker-item"
-                          title={a.path}
-                          onClick={() => openWithApp(appPicker.item, a.path, a.name)}
-                        >
-                          <AppWindow size={14} style={{ color: '#3b82f6' }} />
-                          <span>{a.name}</span>
-                        </div>
-                      ))}
-                    </React.Fragment>
-                  );
-                })}
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn-secondary" onClick={() => setAppPicker(null)}>
-                  Cancel
-                </button>
-                <button type="button" className="btn-primary" onClick={() => browseApp(appPicker.item)}>
-                  Browse...
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       )}

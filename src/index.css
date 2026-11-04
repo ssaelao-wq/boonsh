@@ -1,5 +1,38 @@
 @import "@xterm/xterm/css/xterm.css";
 
+/* Bundled so --font-mono renders the same whether or not JetBrains Mono happens to be installed on the
+   system (public/fonts/jetbrains-mono/, SIL Open Font License 1.1, OFL.txt next to the files). Only the
+   four weights the app actually uses: plain text, the terminal's bold SGR text, and its dim+italic
+   PSReadLine inline prediction. */
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono/JetBrainsMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono/JetBrainsMono-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono/JetBrainsMono-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono/JetBrainsMono-BoldItalic.woff2") format("woff2");
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+
 :root {
   --bg-main: #000000;
   --bg-panel: #09090b;
@@ -13,7 +46,7 @@
   --text-dim: #71717a;
   --accent: #ffffff;
   --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  --font-mono: "Cascadia Code", "Consolas", "Courier New", monospace;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Consolas", "Courier New", monospace;
 }
 
 /* White Theme Overrides - 100% Solid Black Fonts */
@@ -887,7 +920,9 @@ input.search-bar-input:focus {
 /* Grid & Thumbnail View */
 .file-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+  grid-template-columns: repeat(auto-fill, 125px);
+  justify-content: start;
+  align-content: start;
   gap: 12px;
   padding: 12px;
   overflow-y: auto !important;
@@ -946,6 +981,49 @@ input.search-bar-input:focus {
   display: block;
 }
 
+/* A text/markdown file's own content, shrunk to fill the thumbnail like a little page (white, regardless of
+   theme, the same way a real document thumbnail reads) — not centred/contained like an image or icon. */
+.grid-thumb-text {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #ffffff;
+  color: #1a1a1a;
+  font-family: var(--font-mono);
+  font-size: 4.5px;
+  line-height: 1.5;
+  padding: 4px;
+  box-sizing: border-box;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  text-align: left;
+  border-radius: 2px;
+}
+
+.grid-thumb-text :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  margin: 2px 0;
+  line-height: 1.3;
+}
+
+.grid-thumb-text p,
+.grid-thumb-text ul,
+.grid-thumb-text ol {
+  margin: 2px 0;
+}
+
+.grid-thumb-text code {
+  background: rgba(0, 0, 0, 0.08);
+  border-radius: 1px;
+}
+
+.grid-thumb-text pre {
+  background: rgba(0, 0, 0, 0.06);
+  padding: 2px;
+  margin: 2px 0;
+}
+
 .grid-card-name {
   margin-top: 6px;
   font-size: 12px;
@@ -961,10 +1039,98 @@ input.search-bar-input:focus {
   line-height: 1.2;
 }
 
+/* Thumbnails view, any folder (local, basket, LAN or Google Drive): a slim folder strip pinned at the top,
+   files as content-thumbnail cards in their own section below it (the ".file-grid" used for the cards is
+   nested inside this, with its own scrolling/flex-grow turned off — this outer element is the one scrollbar
+   for the whole view), the same split Google Drive's own web view uses. */
+.file-grid-split {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto !important;
+  flex: 1 1 0%;
+  min-height: 0;
+}
+
+.grid-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+  margin: 0 0 8px 2px;
+}
+
+/* Sticky: stays pinned at the top of the scroll area while the files below scroll under it, like Drive's own
+   web view, with a ruled line so the files section never reads as a continuation of the folder row. */
+.folder-strip-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex-shrink: 0;
+  background: var(--bg-panel);
+  padding: 10px 12px 10px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.folder-strip-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 180px);
+  gap: 6px;
+}
+
+.folder-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--bg-panel-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.folder-chip:hover {
+  border-color: var(--text-muted);
+}
+
+.folder-chip.selected {
+  border-color: var(--accent);
+  background: var(--bg-selected);
+}
+
+.folder-chip-icon {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.folder-chip-name {
+  font-size: 12px;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.files-section {
+  padding: 12px;
+  flex: 1 1 auto;
+}
+
+.file-grid-nested {
+  flex: 0 0 auto;
+  overflow: visible !important;
+  min-height: auto;
+  padding: 0;
+}
+
 /* Windows Explorer Tiles View */
 .file-tiles-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, 250px);
+  justify-content: start;
+  align-content: start;
   gap: 10px;
   padding: 12px;
   overflow-y: auto !important;
@@ -1012,6 +1178,30 @@ input.search-bar-input:focus {
   justify-content: center;
   width: 32px;
   height: 32px;
+}
+
+.tile-thumb {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  overflow: hidden;
+  padding: 2px;
+}
+
+.tile-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 2px;
+  display: block;
 }
 
 .tile-info {
@@ -1136,6 +1326,36 @@ input.search-bar-input:focus {
 .context-menu-submenu.flip-left {
   left: auto;
   right: 98%;
+}
+
+/* Icon + text row at the top of the right-click menu (Cut, Copy, Paste, Rename, Delete), like File Explorer's
+   command bar, so the five most-used actions don't also need their own full-width rows further down. */
+.context-menu-toolbar {
+  display: flex;
+  margin-bottom: 4px;
+}
+.context-menu-toolbar-btn {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 2px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--text-main);
+  font-size: 10px;
+  text-align: center;
+}
+.context-menu-toolbar-btn:hover {
+  background: var(--bg-hover);
+}
+.context-menu-toolbar-btn.disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.context-menu-toolbar-btn.disabled:hover {
+  background: transparent;
 }
 
 /* Modal Overlay & Dialog Styles */
@@ -2217,13 +2437,16 @@ input.search-bar-input:focus {
 .grid-card.basket-gone,
 .grid-card.basket-new,
 .tile-card.basket-gone,
-.tile-card.basket-new {
+.tile-card.basket-new,
+.folder-chip.basket-gone,
+.folder-chip.basket-new {
   opacity: 0.6;
   cursor: default;
 }
 .file-row.drop-target td,
 .grid-card.drop-target,
-.tile-card.drop-target {
+.tile-card.drop-target,
+.folder-chip.drop-target {
   outline: 1px dashed var(--basket-color);
   outline-offset: -1px;
 }
@@ -2463,6 +2686,12 @@ input.search-bar-input:focus {
   user-select: text;
   max-width: 880px;
 }
+/* Preview panel's markdown preview reuses .manual-view's typography, but the panel is narrower than the
+   manual page and has no room to spare for its own margins. .manual-view itself sets no font-family (it
+   inherits the app's sans-serif UI font, like a normal page of prose; only its code/pre use --font-mono),
+   but every other preview of a text file in this panel is shown in --font-mono, so this one matches them. */
+.manual-view.preview-markdown { max-width: none; font-family: var(--font-mono); }
+.manual-view.preview-markdown img { max-width: 100%; }
 .manual-view h1 { font-size: 20px; margin: 14px 0 8px; font-weight: 600; }
 .manual-view h2 { font-size: 16px; margin: 26px 0 8px; padding-bottom: 4px; font-weight: 600; border-bottom: 1px solid var(--border-color); }
 .manual-view h3 { font-size: 13.5px; margin: 18px 0 6px; font-weight: 600; }
@@ -2735,18 +2964,7 @@ input.search-bar-input:focus {
   font-weight: 600;
 }
 
-/* Open with > Choose App dialog */
-.app-picker-list {
-  max-height: 260px;
-  overflow-y: auto;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  padding: 4px;
-  margin: 6px 0;
-}
-.app-picker-item {
-  padding: 6px 8px;
-}
+/* Open with menu: Recommended / Other programs rows */
 .app-picker-empty {
   padding: 10px 8px;
   color: var(--text-dim);
@@ -2763,7 +2981,7 @@ input.search-bar-input:focus {
   display: inline-block;
   margin-left: 8px;
   padding: 0 5px;
-  font-family: 'Cascadia Code', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 400;
   color: var(--text-main);
@@ -2781,7 +2999,7 @@ input.search-bar-input:focus {
   margin: 0;
 }
 .settings-hotkey-prefix {
-  font-family: 'Cascadia Code', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-main);
   padding: 4px 8px;

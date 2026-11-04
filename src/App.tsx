@@ -1277,7 +1277,8 @@ export function App() {
     if (!showTerminal) setShowTerminal(true);
     setPaletteRequest({ id: Date.now(), item });
   };
-  // New folder / text document from the palette: a free name, selected, with the Rename box open
+  // New folder / text document (palette, toolbar "New" button, file panel's right-click New submenu): a free
+  // name, selected, with the Rename box open at once, like File Explorer.
   const createNew = async (kind: 'folder' | 'file') => {
     const here = currentPathRef.current;
     const [base, ext] = kind === 'folder' ? ['New folder', ''] : ['New Text Document', '.txt'];
@@ -1615,6 +1616,7 @@ export function App() {
     },
     onGDriveDragOver: handleGDriveDragOver,
     onGDriveDrop: handleGDriveDrop,
+    onCreateNew: createNew,
     onCreateBasket: createBasket,
     onPasteIntoBasket: pasteIntoBasket,
     onRenamed: handleRenamed,
@@ -1732,6 +1734,7 @@ export function App() {
         theme={theme}
         onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
         onNavigate={(p) => handleNavigate(p)}
+        onCreateNew={createNew}
         basketTrail={
           basketView
             ? [

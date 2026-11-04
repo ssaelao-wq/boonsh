@@ -25,10 +25,14 @@ import {
   Command,
   Cloud,
   Smartphone,
+  Plus,
+  FolderPlus,
+  FilePlus,
 } from 'lucide-react';
 import { ViewMode } from '../types';
 import { isGDrivePath, getCachedGDriveFolderName, gdriveGetBreadcrumbs, GDriveBreadcrumb } from '../gdrive';
 import { isLanPath } from '../lan';
+import { useMenuPosition } from '../useMenuPosition';
 
 // Cheat sheet for the search query language (parsed in src-tauri/src/search.rs)
 export const SEARCH_EXAMPLES: [string, string][] = [
@@ -79,6 +83,7 @@ interface HeaderBarProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onNavigate: (path: string) => void;
+  onCreateNew: (kind: 'folder' | 'file') => void;
   // an open basket: its name and the linked folders opened inside it, after the folder path (click = go there)
   basketTrail?: { label: string; title: string; onClick: () => void }[] | null;
   onUp?: () => void; // replaces "up to the parent folder" (in a basket: one level back, then out of it)
@@ -116,6 +121,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   theme,
   onToggleTheme,
   onNavigate,
+  onCreateNew,
   basketTrail,
   onUp,
   thisPC,
@@ -132,6 +138,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const [isEditingPath, setIsEditingPath] = useState<boolean>(false);
   const [pathInput, setPathInput] = useState<string>(currentPath);
   const pathInputRef = useRef<HTMLInputElement>(null);
+
+  // "New" toolbar button: same destinations as the file panel's right-click New submenu (a basket holds only
+  // links and Mobile Drop has no folders, so neither can create anything new).
+  const [newMenuAnchor, setNewMenuAnchor] = useState<{ x: number; y: number } | null>(null);
+  const newMenuPos = useMenuPosition(newMenuAnchor);
+  const canCreateNew = !thisPC && !basketTrail && !isLanPath(currentPath) && !!currentPath;
   // A long path scrolls: keep its end (the open folder, or the open basket) in view, as Explorer does
   const crumbsRef = useRef<HTMLDivElement>(null);
   const trailKey = (basketTrail ?? []).map((c) => c.title).join('|');
@@ -223,6 +235,54 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <button onClick={onRefresh} title="Refresh Directory (F5)">
           <RefreshCw size={14} style={{ color: '#10b981' }} />
         </button>
+
+        <div className="header-divider" />
+
+        {/* New: Folder or Text Document, highlighted for rename right away like File Explorer */}
+        <button
+          onClick={(e) => {
+            if (newMenuAnchor) {
+              setNewMenuAnchor(null);
+              return;
+            }
+            const r = e.currentTarget.getBoundingClientRect();
+            setNewMenuAnchor({ x: r.left, y: r.bottom + 4 });
+          }}
+          disabled={!canCreateNew}
+          title={canCreateNew ? 'New' : 'New: not available here'}
+          style={{ opacity: canCreateNew ? 1 : 0.4 }}
+        >
+          <Plus size={14} style={{ color: '#10b981' }} />
+        </button>
+        {newMenuAnchor && (
+          <>
+            <div className="context-menu-overlay" onClick={() => setNewMenuAnchor(null)} />
+            <div className="context-menu" ref={newMenuPos.ref} style={newMenuPos.style}>
+              <div
+                className="context-menu-item"
+                onClick={() => {
+                  setNewMenuAnchor(null);
+                  onCreateNew('folder');
+                }}
+              >
+                <FolderPlus size={13} style={{ color: 'var(--text-muted)' }} />
+                <span>Folder</span>
+              </div>
+              {!isGDrivePath(currentPath) && (
+                <div
+                  className="context-menu-item"
+                  onClick={() => {
+                    setNewMenuAnchor(null);
+                    onCreateNew('file');
+                  }}
+                >
+                  <FilePlus size={13} style={{ color: 'var(--text-muted)' }} />
+                  <span>Text Document</span>
+                </div>
+              )}
+            </div>
+          </>
+        )}
 
         <div className="header-divider" />
 

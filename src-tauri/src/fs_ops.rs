@@ -1,6 +1,6 @@
 use base64::{engine::general_purpose, Engine as _};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,6 +29,10 @@ pub struct FileItem {
     /// Inside a basket view: "gone" (nothing at the linked path) or "new" (in a linked folder, not linked yet).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    /// Google Drive only: the short-lived thumbnail URL Drive generated for this file's content
+    /// (images, video, PDF, Google Docs/Sheets/Slides, Word, Excel, ...), if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail_link: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -192,6 +196,7 @@ pub(crate) fn read_local_directory(raw_path: &str) -> Result<FileListResult, Str
                 is_hidden,
                 links,
                 state: None,
+                thumbnail_link: None,
             });
         }
     }
@@ -635,6 +640,40 @@ pub fn read_text_file(path: String) -> Result<String, String> {
     }
 
     fs::read_to_string(&path).map_err(|e| e.to_string())
+}
+
+/// A small, fast peek at the start of each file in `paths`, for the Thumbnails view's text-content preview
+/// (the same idea as a video frame or a PDF's first page, for plain-text files Windows has no thumbnail
+/// handler for). Unlike `read_text_file` this never reads a whole file: only the first `max_bytes`, clamped to
+/// a sane range, so it stays cheap across a folder of many files. A path that can't be opened, or whose first
+/// bytes contain a NUL (the standard "this is binary, not text" signal), is left out of the result — the
+/// frontend then keeps that item's icon instead of a garbled preview.
+#[tauri::command]
+pub async fn read_text_previews(paths: Vec<String>, max_bytes: usize) -> Result<HashMap<String, String>, String> {
+    let max_bytes = max_bytes.clamp(256, 8192);
+    tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .into_iter()
+            .map(|p| {
+                let text = read_one_text_preview(&p, max_bytes).unwrap_or_default();
+                (p, text)
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+fn read_one_text_preview(path: &str, max_bytes: usize) -> Option<String> {
+    use std::io::Read;
+    let mut file = fs::File::open(path).ok()?;
+    let mut buf = vec![0u8; max_bytes];
+    let n = file.read(&mut buf).ok()?;
+    buf.truncate(n);
+    if buf.contains(&0) {
+        return None; // a NUL byte this early almost always means binary content, not text
+    }
+    Some(String::from_utf8_lossy(&buf).to_string())
 }
 
 /// Reads a subtitle file (.srt / .vtt) for the video player. Most are UTF-8; an older Thai one is TIS-620 / Windows-874
@@ -1218,6 +1257,7 @@ pub(crate) fn search_roots(dir: &str, roots: &[PathBuf], query: &search::Query, 
                 links: if !is_dir && ext == crate::basket::EXT { crate::basket::link_count(entry.path()) } else { None },
                 ext,
                 state: None,
+                thumbnail_link: None,
             });
 
             if matches.len() >= limit {
@@ -1671,6 +1711,31 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_preview_reads_a_prefix_and_skips_binary() {
+        let base = std::env::temp_dir().join(format!("boonsh-textpreview-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        let long_text = "a".repeat(5000);
+        fs::write(base.join("long.txt"), &long_text).unwrap();
+        assert_eq!(read_one_text_preview(&p(&base, "long.txt"), 2000).unwrap().len(), 2000);
+
+        fs::write(base.join("short.md"), "# Title\n\nSome text.").unwrap();
+        assert_eq!(read_one_text_preview(&p(&base, "short.md"), 2000).unwrap(), "# Title\n\nSome text.");
+
+        fs::write(base.join("binary.bin"), [b'o', b'k', 0u8, b'x']).unwrap();
+        assert!(read_one_text_preview(&p(&base, "binary.bin"), 2000).is_none());
+
+        assert!(read_one_text_preview(&p(&base, "missing.txt"), 2000).is_none());
+
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    fn p(base: &Path, name: &str) -> String {
+        base.join(name).to_string_lossy().to_string()
+    }
 
     #[test]
     fn tree_children_are_folders_or_baskets() {
