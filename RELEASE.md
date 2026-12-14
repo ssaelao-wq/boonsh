@@ -2,6 +2,15 @@
 
 New features and fixes of each boonsh release, newest first. Changes go under **Unreleased** as they are made, and move under a version heading when the version is bumped.
 
+## Unreleased
+
+### Changed
+- **Open with > Choose App... is now a pop-up window.** It lists all programs in a scrolling list with a search box (double-click, Enter or **Open** runs one, **Browse...** picks any `.exe`). The old fly-out list could not be scrolled, so programs further down could not be reached.
+
+### Fixed
+- **Paste on a sub-folder.** Right-clicking a folder and choosing **Paste** now pastes into that folder (like File Explorer). It used to paste into the open folder, so nothing seemed to happen. A folder cannot be pasted into itself.
+- **Folders with `[ ]`, `$` or a backtick in their name can be opened.** Opening one from the file panel or folder tree jumped straight back to the previous folder, because the `cd` typed into PowerShell failed on the name.
+
 ## 0.10.10 (2026-11-04)
 
 ### Added

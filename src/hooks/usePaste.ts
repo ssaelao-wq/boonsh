@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { Clash, PasteChoice, PasteProgress, PasteResult, addSample } from '../paste';
 import { PasteJob } from '../components/PasteProgress';
 import { lastName } from '../folderSizes';
+import { transferProblem } from '../dualPane';
 
 /** The in-app file clipboard (Ctrl+X / Ctrl+C). `basket`: copied inside that basket, so a paste into a folder takes
  *  only its linked items (basket.rs paste_out) and a cut there moves the links along. */
@@ -111,11 +112,15 @@ export function usePaste({
 
   // Paste into the current folder; resolves with the new paths (the AI Assistant uses it too) and throws with the
   // items that failed.
-  const pasteItems = async (): Promise<string[]> => {
+  // `into` = a sub-folder right-clicked in the list: paste there instead of the open folder.
+  const pasteItems = async (into?: string): Promise<string[]> => {
     const cb = clipboard;
-    const dest = currentPathRef.current;
+    const dest = into || currentPathRef.current;
     if (!cb || !dest || askingRef.current) return [];
-    if (basketViewRef.current) {
+    if (into) {
+      const problem = transferProblem(cb.paths, currentPathRef.current, into, cb.mode === 'cut');
+      if (problem) throw new Error(problem);
+    } else if (basketViewRef.current) {
       await addToBasket(basketViewRef.current.path, cb.paths);
       return [];
     }

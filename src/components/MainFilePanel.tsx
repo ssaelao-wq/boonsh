@@ -46,6 +46,7 @@ import { isGDrivePath, gdriveOpenInBrowser, getCachedGDriveFolderName, useGDrive
 import { isLanPath, shareFilesToLan, openLanIncomingFolder, getLanStatus, LanStatus } from '../lan';
 import { LanPanelEmptyView } from './LanPanelEmptyView';
 import { useFileIcons, useThumbnails, useAppIcons, useTextPreviews } from '../fileIcons';
+import { AppChooserDialog } from './AppChooserDialog';
 import { isVideoExt } from '../video';
 import { fileAge, isToday, startOfToday } from '../fileAge';
 import { FileItem, ViewMode, SortOrder, ItemDetails } from '../types';
@@ -76,7 +77,7 @@ interface MainFilePanelProps {
   canPaste: boolean;
   onCut: () => void;
   onCopy: () => void;
-  onPaste: () => void;
+  onPaste: (into?: string) => void;
   onDeleteSelection: () => void;
   onClearSelection: () => void;
   onBulkRename: () => void;
@@ -294,16 +295,15 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
   const [showNewSubmenu, setShowNewSubmenu] = useState<boolean>(false);
   const [showVarSubmenu, setShowVarSubmenu] = useState<boolean>(false);
   const [showOpenWith, setShowOpenWith] = useState<boolean>(false);
-  const [showChooseApp, setShowChooseApp] = useState<boolean>(false);
+  const [chooserItem, setChooserItem] = useState<FileItem | null>(null); // "Choose App..." pop-up
   // Programs Windows lists for the right-clicked file's type (recommended + other), fetched once when "Open
-  // with" is hovered; the same list backs both its Recommended section and the "Choose App..." > Other
-  // programs flyout, so there is only one `list_app_handlers` call per item.
+  // with" is hovered; the same list backs its Recommended section and the "Choose App..." pop-up, so there is
+  // only one `list_app_handlers` call per item.
   const [openWithHandlers, setOpenWithHandlers] = useState<{ item: FileItem; apps: { path: string; name: string; recommended: boolean }[] | null } | null>(null);
   const [openWithApps, setOpenWithApps] = useState<OpenWithApp[]>(loadOpenWith);
   useEffect(() => {
     setShowVarSubmenu(false);
     setShowOpenWith(false);
-    setShowChooseApp(false);
   }, [contextMenu]);
   // The item context menu has no overlay (see its render below), so the mouse can keep moving the hover
   // highlight and right-click a different row while it's open, like File Explorer. This closes it on a
@@ -774,6 +774,12 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
   };
 
   // Context-menu actions close the menu, then run the App-level selection action
+  // Right-clicking a plain folder: Paste goes into it (like File Explorer), not into the open folder
+  const pasteTarget =
+    contextMenu?.item && contextMenu.item.is_dir && !basketMode && !isBasket(contextMenu.item)
+      ? contextMenu.item.path
+      : undefined;
+
   const runMenuAction = (action: () => void) => () => {
     setContextMenu(null);
     setShowNewSubmenu(false);
@@ -826,7 +832,16 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
   const handlersForItem = contextMenu?.item && openWithHandlers?.item === contextMenu.item ? openWithHandlers.apps : null;
   const handlersLoading = handlersForItem === null;
   const recommendedApps = handlersForItem ? handlersForItem.filter((a) => a.recommended) : [];
-  const otherApps = handlersForItem ? handlersForItem.filter((a) => !a.recommended) : [];
+  // The "Choose App..." pop-up outlives the menu (which closes), so it reads the fetched list by its own item
+  const chooserApps = chooserItem && openWithHandlers?.item === chooserItem ? openWithHandlers.apps : null;
+  useEffect(() => {
+    if (!chooserItem || openWithHandlers?.item === chooserItem) return;
+    setOpenWithHandlers({ item: chooserItem, apps: null });
+    invoke<{ path: string; name: string; recommended: boolean }[]>('list_app_handlers', { ext: extOf(chooserItem.name) })
+      .then((apps) => setOpenWithHandlers((cur) => (cur && cur.item === chooserItem ? { item: chooserItem, apps } : cur)))
+      .catch(() => setOpenWithHandlers((cur) => (cur && cur.item === chooserItem ? { item: chooserItem, apps: [] } : cur)));
+  }, [chooserItem, openWithHandlers]);
+  const chooserIconOf = useAppIcons((chooserApps ?? []).map((a) => a.path), 16);
   const appIconPaths = [...(previousApp ? [previousApp.path] : []), ...(handlersForItem ?? []).map((a) => a.path)];
   const appIconOf = useAppIcons(appIconPaths, 13);
   const appIcon = (path: string) => {
@@ -1589,8 +1604,8 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
                   </div>
                   <div
                     className={`context-menu-toolbar-btn ${canPaste ? '' : 'disabled'}`}
-                    title="Paste"
-                    onClick={canPaste ? runMenuAction(onPaste) : undefined}
+                    title={pasteTarget ? `Paste into ${contextMenu.item.name}` : 'Paste'}
+                    onClick={canPaste ? runMenuAction(() => onPaste(pasteTarget)) : undefined}
                   >
                     <ClipboardPaste size={16} />
                     <span>Paste</span>
@@ -1779,43 +1794,14 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
                     <div className="context-menu-divider" />
                     <div
                       className="context-menu-item"
-                      onMouseEnter={() => setShowChooseApp(true)}
-                      onMouseLeave={() => setShowChooseApp(false)}
-                      onClick={() => setShowChooseApp(!showChooseApp)}
-                      style={{ justifyContent: 'space-between' }}
+                      onClick={() => {
+                        const it = contextMenu.item!;
+                        setContextMenu(null);
+                        setChooserItem(it);
+                      }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <FolderSearch size={13} style={{ color: 'var(--text-muted)' }} />
-                        <span>Choose App...</span>
-                      </div>
-                      <ChevronRight size={13} style={{ color: 'var(--text-dim)' }} />
-
-                      {showChooseApp && (
-                        <div className={menuPos.submenuClass} onClick={(e) => e.stopPropagation()}>
-                          <div className="app-picker-heading">Other programs</div>
-                          {handlersLoading && <div className="app-picker-empty">Looking for programs...</div>}
-                          {!handlersLoading && otherApps.length === 0 && (
-                            <div className="app-picker-empty">None found. Use Browse...</div>
-                          )}
-                          {!handlersLoading &&
-                            otherApps.map((a) => (
-                              <div
-                                key={a.path}
-                                className="context-menu-item"
-                                title={a.path}
-                                onClick={() => openWithApp(contextMenu.item!, a.path, a.name)}
-                              >
-                                {appIcon(a.path)}
-                                <span>{a.name}</span>
-                              </div>
-                            ))}
-                          <div className="context-menu-divider" />
-                          <div className="context-menu-item" onClick={() => browseApp(contextMenu.item!)}>
-                            <FolderSearch size={13} style={{ color: 'var(--text-muted)' }} />
-                            <span>Browse...</span>
-                          </div>
-                        </div>
-                      )}
+                      <FolderSearch size={13} style={{ color: 'var(--text-muted)' }} />
+                      <span>Choose App...</span>
                     </div>
                   </div>
                 )}
@@ -2093,6 +2079,30 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {chooserItem && (
+        <AppChooserDialog
+          fileName={chooserItem.name}
+          apps={chooserApps}
+          icon={(p) => {
+            const url = chooserIconOf(p);
+            return url ? (
+              <img src={url} width={16} height={16} style={{ flexShrink: 0, borderRadius: 2 }} />
+            ) : (
+              <AppWindow size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+            );
+          }}
+          onChoose={(a) => {
+            setChooserItem(null);
+            openWithApp(chooserItem, a.path, a.name);
+          }}
+          onBrowse={() => {
+            setChooserItem(null);
+            browseApp(chooserItem);
+          }}
+          onClose={() => setChooserItem(null)}
+        />
       )}
     </div>
   );

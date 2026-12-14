@@ -30,7 +30,15 @@ export function quotePath(p: string): string {
   return `"${p.replace(/[`$]/g, '`$&')}"`;
 }
 
-const PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_-]*)\}/g;
+// The line boonsh types to move the shell. PowerShell reads [ ] as wildcards and expands $ and ` inside "...",
+// so such names go in single quotes with -LiteralPath (every kind of single quote doubled).
+// shortcut: that form does not run in cmd.exe, which is only the shell when no PowerShell exists.
+export function cdLine(path: string): string {
+  if (!/[[\]$`“”„]/.test(path)) return `cd "${path}"\r`;
+  return `cd -LiteralPath '${path.replace(/['‘’‚‛]/g, '$&$&')}'\r`;
+}
+
+const PLACEHOLDER =/\{([A-Za-z_][A-Za-z0-9_-]*)\}/g;
 
 // True when the text mentions one of the defined variables (set or not).
 export function hasPlaceholder(text: string, names: string[]): boolean {

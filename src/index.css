@@ -2976,6 +2976,39 @@ input.search-bar-input:focus {
   color: var(--text-dim);
 }
 
+/* Open with > Choose App... pop-up (AppChooserDialog.tsx) */
+.app-chooser-dialog {
+  width: 420px;
+}
+.app-chooser-list {
+  margin-top: 8px;
+  height: min(380px, 50vh);
+  overflow-y: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 2px;
+}
+.app-chooser-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 3px;
+  font-size: 12px;
+  cursor: default;
+}
+.app-chooser-row:hover {
+  background: var(--bg-hover, rgba(128, 128, 128, 0.2));
+}
+.app-chooser-row.selected {
+  background: var(--accent, rgba(128, 128, 128, 0.35));
+}
+.app-chooser-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Command hot keys */
 .hotkey-badge {
   display: inline-block;

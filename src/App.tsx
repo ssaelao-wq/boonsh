@@ -45,7 +45,8 @@ import { useDrives, useFrequent, useQuickAccess, useSplitters, useWindowSetup } 
 import { usePaste } from './hooks/usePaste';
 import { useDualPane } from './hooks/useDualPane';
 import { CommandPalette } from './components/CommandPalette';
-import { PaletteItem, loadRecent, pathFromQuery, pushRecent, saveRecent, splitPrefix } from './palette';
+import { cdLine } from './pathVars';
+import { PaletteItem, loadRecent,pathFromQuery, pushRecent, saveRecent, splitPrefix } from './palette';
 import type { CommandItem } from './commands';
 import { lastName } from './folderSizes';
 import { Side, sameFolder, transferProblem, transferQuestion } from './dualPane';
@@ -319,11 +320,11 @@ export function App() {
     // again afterwards, with its paths made relative to the new folder.
     const template = pendingCmdRef.current;
     if (template === null) {
-      ptyWrite(`cd "${path}"\r`).catch(() => {});
+      ptyWrite(cdLine(path)).catch(() => {});
       return;
     }
     (async () => {
-      await rewritePromptLine(`cd "${path}"\r`);
+      await rewritePromptLine(cdLine(path));
       await ptyWrite(await expandCommand(template, pathVarsRef.current, path));
     })().catch(() => {});
   };
@@ -336,7 +337,7 @@ export function App() {
     if (held !== null) {
       heldCdRef.current[id] = null;
       if (normalizePath(path) !== normalizePath(held)) {
-        invoke('pty_write', { id, data: `cd "${held}"\r` }).catch(() => {});
+        invoke('pty_write', { id, data: cdLine(held) }).catch(() => {});
       }
       return;
     }
@@ -1002,8 +1003,8 @@ export function App() {
     );
   });
 
-  const pasteClipboard = () => {
-    pasteItems().catch((err) => alert(err instanceof Error ? err.message : String(err)));
+  const pasteClipboard = (into?: string) => {
+    pasteItems(typeof into === 'string' ? into : undefined).catch((err) => alert(err instanceof Error ? err.message : String(err)));
   };
 
   // --- Zip: compress selection / extract selected .zip files (long-running; shown in status bar) ---
