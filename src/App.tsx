@@ -309,6 +309,16 @@ export function App() {
     });
   };
 
+  // Right-click on a folder in the tree: show it in its parent and open the file panel's menu on it
+  const [menuRequest, setMenuRequest] = useState<{ path: string; x: number; y: number } | null>(null);
+  const openTreeFolderMenu = (path: string, parent: string, x: number, y: number) => {
+    handleNavigate(parent, [path]).then((ok) => {
+      if (!ok) return;
+      setShowFilePanel(true);
+      setMenuRequest({ path, x, y });
+    });
+  };
+
   const shellFollow = (id: string, path: string) => {
     updateTabs(tabsRef.current.map((t) => (t.id === id ? { ...t, cwd: path } : t)));
     if (atPromptRef.current[id] === false) {
@@ -1590,6 +1600,8 @@ export function App() {
   // The file panel's props. In two-pane mode the active pane gets these; the other pane (passivePanelProps) shows
   // its own folder, and a click there switches to it (the menus then act on it, as the active pane).
   const filePanelProps: React.ComponentProps<typeof MainFilePanel> = {
+    menuRequest,
+    onMenuRequestDone: () => setMenuRequest(null),
     items: sortedItems,
     selectedPaths,
     onItemClick: handleItemClick,
@@ -1672,6 +1684,7 @@ export function App() {
     const pick = (item: FileItem) => switchTo(side, { select: [item.path] });
     return {
       ...filePanelProps,
+      menuRequest: null,
       active: false,
       items: otherLayout.flat,
       rows: otherLayout.rows,
@@ -1699,6 +1712,21 @@ export function App() {
       e.preventDefault();
     }
   };
+
+  // Bottom preview drawer (splitter + panel): under the file panel only, not under the folder tree
+  const previewDrawer = showPreview && (
+    <>
+      <div className={`split-handle-h ${isDraggingH ? 'dragging' : ''}`} onMouseDown={startH} />
+      <div style={{ height: previewHeightPx, flexShrink: 0 }}>
+        <PreviewPanel
+          selectedItem={selectedItem}
+          allItems={rawItems}
+          onClose={() => setShowPreview(false)}
+          onSelectFile={selectSingle}
+        />
+      </div>
+    </>
+  );
 
   return (
     <div
@@ -1868,6 +1896,7 @@ export function App() {
                 onOpenBasket={openBasket}
                 openBasketPath={basketView?.path ?? null}
                 onCreateBasket={createBasket}
+                onFolderMenu={openTreeFolderMenu}
                 listing={treeListing}
                 onAddQuickAccess={handleAddQuickAccess}
                 onRefresh={refreshView}
@@ -1955,6 +1984,7 @@ export function App() {
                   })}
                 </div>
               )}
+              {previewDrawer}
               {showSearch && (
                 <SearchBar
                   searchQuery={searchQuery}
@@ -1971,25 +2001,8 @@ export function App() {
             )}
           </div>
 
-          {/* Horizontal Split Handle (between File Explorer and Bottom Preview) */}
-          {showPreview && (
-            <div
-              className={`split-handle-h ${isDraggingH ? 'dragging' : ''}`}
-              onMouseDown={startH}
-            />
-          )}
-
-          {/* Collapsible Left-Bottom Preview Drawer Panel */}
-          {showPreview && (
-            <div style={{ height: previewHeightPx, flexShrink: 0 }}>
-              <PreviewPanel
-                selectedItem={selectedItem}
-                allItems={rawItems}
-                onClose={() => setShowPreview(false)}
-                onSelectFile={selectSingle}
-              />
-            </div>
-          )}
+          {/* With the file panel hidden the preview drawer has no file panel to sit under: it goes under the tree */}
+          {!showFilePanel && previewDrawer}
         </div>
 
         {/* Vertical Split Handle (between Left Panel and Right Terminal) */}

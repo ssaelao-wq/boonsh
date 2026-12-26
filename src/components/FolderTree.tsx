@@ -38,7 +38,8 @@ interface FolderTreeNodeProps {
   onNavigate: (path: string) => Promise<boolean> | void;
   onOpenBasket: (path: string) => void;
   openBasketPath: string | null;
-  onContextMenu: (e: React.MouseEvent, path: string, name: string) => void;
+  onContextMenu: (e: React.MouseEvent, path: string, name: string, parent?: string) => void;
+  parentPath?: string; // none for a drive or another root row
   // this folder could not be opened (renamed or deleted elsewhere): the parent reloads its list
   onGone?: () => void;
   // whether this folder has anything for the tree (the parent asked; undefined = not known yet)
@@ -66,6 +67,7 @@ const FolderTreeNode: React.FC<FolderTreeNodeProps> = ({
   onOpenBasket,
   openBasketPath,
   onContextMenu,
+  parentPath,
   onGone,
   hasKids,
   modified,
@@ -219,7 +221,14 @@ const FolderTreeNode: React.FC<FolderTreeNodeProps> = ({
         className={`tree-node-item ${isSelected ? 'selected' : ''}`}
         style={{ paddingLeft: `${depth * 12 + 6}px` }}
         onClick={handleFolderClick}
-        onContextMenu={(e) => onContextMenu(e, path, name)}
+        onDoubleClick={() => {
+          // the two clicks already opened the folder; the second one also expands it (never folds it again)
+          if (showCaret && !isExpanded) {
+            if (children.length === 0) fetchSubfolders();
+            setIsExpanded(true);
+          }
+        }}
+        onContextMenu={(e) => onContextMenu(e, path, name, parentPath)}
         title={
           tooltip ??
           (modifiedText ? `${path}\nModified: ${modifiedText}` : path) +
@@ -297,6 +306,7 @@ const FolderTreeNode: React.FC<FolderTreeNodeProps> = ({
                   onOpenBasket={onOpenBasket}
                   openBasketPath={openBasketPath}
                   onContextMenu={onContextMenu}
+                  parentPath={path}
                   onGone={fetchSubfolders}
                   hasKids={kidsOf[child.path]}
                   modified={child.modified_timestamp}
@@ -325,6 +335,8 @@ interface FolderTreeProps {
   onAddQuickAccess?: (item: { label: string; path: string; icon_type?: string }) => void;
   onRefresh?: () => void;
   onCreateBasket?: (folder: string) => void; // New -> Basket in the right-clicked folder
+  // a folder below a root row: App opens the file panel's own menu for it
+  onFolderMenu: (path: string, parent: string, x: number, y: number) => void;
   drives: DriveInfo[]; // App loads them (also for the This PC view)
   onOpenThisPC: () => void;
   thisPCOpen: boolean;
@@ -339,6 +351,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
   onAddQuickAccess,
   onRefresh,
   onCreateBasket,
+  onFolderMenu,
   drives,
   onOpenThisPC,
   thisPCOpen,
@@ -395,9 +408,24 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
     };
   }, [currentPath]);
 
-  const handleContextMenu = (e: React.MouseEvent, path: string, name: string) => {
+  // no overlay over the window (it swallowed the next right-click): a press outside closes the menu
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = (e: MouseEvent) => {
+      if (!menuPos.ref.current?.contains(e.target as Node)) setContextMenu(null);
+    };
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [contextMenu, menuPos.ref]);
+
+  const handleContextMenu = (e: React.MouseEvent, path: string, name: string, parent?: string) => {
     e.preventDefault();
     e.stopPropagation();
+    if (parent) {
+      setContextMenu(null);
+      onFolderMenu(path, parent, e.clientX, e.clientY);
+      return;
+    }
     onNavigate(path);
     setShowNewSubmenu(false);
     const posX = e.clientX; // kept on-screen by useMenuPosition
@@ -553,13 +581,6 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
       {/* Right Click Context Menu Popup */}
       {contextMenu && (
         <>
-          <div
-            className="context-menu-overlay"
-            onClick={() => {
-              setContextMenu(null);
-              setShowNewSubmenu(false);
-            }}
-          />
           <div className="context-menu" ref={menuPos.ref} style={menuPos.style}>
             <div className="context-menu-item" onClick={() => { setContextMenu(null); onNavigate(contextMenu.path); }}>
               <ExternalLink size={13} style={{ color: 'var(--text-muted)' }} />

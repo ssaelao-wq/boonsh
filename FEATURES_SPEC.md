@@ -600,6 +600,8 @@ A preset is a saved list of rules, in their order with all their settings, plus 
 
 **On a group line** (when grouping is on): Select (one entry for each level of the line), Collapse / Open this group, Collapse all groups, Expand all groups, Ungroup all.
 
+**On a folder in the Folder Tree:** the same menu as on that folder in the file panel, which first shows the folder selected in its parent (so **New** creates next to it). Drives, Google Drive and Mobile Drop rows have a short menu: Open, New, Add to Quick Access, Refresh.
+
 **On empty space in the file panel:** New, Add Current Folder to Quick Access, Paste, Assign to Global Var (stores the current folder), Refresh.
 
 **On a basket:** also **Paste as links into this basket**. **Inside an opened basket** the menus change: no New and no Quick Access; Paste becomes **Paste as links**; **Open file location**; Del becomes **Remove from basket**, plus **Delete files (Recycle Bin)...**; a gone item offers only **Clear** and **Relink...**, a new item only **Link** and **Clear** (see [section 17](#17-baskets)).
@@ -949,7 +951,7 @@ Add `type:folder` to a size filter and the size means **the total of all files i
 
 ## 8. Preview drawer
 
-Open it with the **Eye icon** or **Ctrl+P**. It appears below the file panel and shows the **selected** file.
+Open it with the **Eye icon** or **Ctrl+P**. It appears at the bottom of the **file panel only** (the Folder Tree keeps its full height beside it) and shows the **selected** file. With the file panel hidden it sits under the Folder Tree instead.
 
 - **Text and code files** show their contents (the first 500 KB; larger files end with a note that they were cut off). Files that can't be read as text show "Binary or unreadable file content." Folders and files with no preview show "No preview available".
 - **Markdown files** (`.md`, `.markdown`) are shown rendered — headings, bold/italic, lists, tables, code blocks, blockquotes and links — instead of the raw source. A button in the header (next to Full Screen) switches to the raw text and back. A relative image link in the file (`![x](./img/a.png)`) shows the real picture from next to the file; a link is clickable only when it's `http://` or `https://` (opens in your browser) — anything else does nothing, for safety.
@@ -1388,7 +1390,7 @@ A **basket** sits in a folder like a sub-folder, but it holds **links** to files
 - In Windows Explorer a basket is a small file named `<name>.basket`. It moves with its folder, and its links still work after the basket is moved, because they are full paths.
 
 ### Create, rename, delete
-- **Create:** right-click empty space in a folder (or a folder in the folder tree), **New**, **Basket**. An empty basket named **New basket** appears (or `New basket (2)` when the name is taken) and the Rename box opens, so you can type its name straight away.
+- **Create:** right-click empty space in a folder (or a drive in the folder tree), **New**, **Basket**. An empty basket named **New basket** appears (or `New basket (2)` when the name is taken) and the Rename box opens, so you can type its name straight away.
 - **Rename** with F2 or right-click, **Rename**, like any item. You type the name only; `.basket` stays.
 - **Copy, move, zip or delete** a basket from its folder like any file. Deleting a basket removes only the list; the linked files are not touched.
 - A basket cannot hold another basket.

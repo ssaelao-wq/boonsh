@@ -82,6 +82,8 @@ interface MainFilePanelProps {
   onClearSelection: () => void;
   onBulkRename: () => void;
   renameTrigger: number;
+  menuRequest: { path: string; x: number; y: number } | null; // open the item menu (folder tree)
+  onMenuRequestDone: () => void;
   /** two-pane mode: false for the pane that is not active (F2 must not open Rename there) */
   active?: boolean;
   zipSelectionCount: number;
@@ -234,6 +236,8 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
   onClearSelection,
   onBulkRename,
   renameTrigger,
+  menuRequest,
+  onMenuRequestDone,
   active = true,
   zipSelectionCount,
   isBusy,
@@ -291,6 +295,13 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
   } | null>(null);
 
   const menuPos = useMenuPosition(contextMenu);
+
+  useEffect(() => {
+    if (!menuRequest) return;
+    const item = items.find((i) => i.path.toLowerCase() === menuRequest.path.toLowerCase());
+    if (item) setContextMenu({ x: menuRequest.x, y: menuRequest.y, item });
+    onMenuRequestDone();
+  }, [menuRequest]);
 
   const [showNewSubmenu, setShowNewSubmenu] = useState<boolean>(false);
   const [showVarSubmenu, setShowVarSubmenu] = useState<boolean>(false);

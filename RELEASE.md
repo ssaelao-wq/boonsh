@@ -5,9 +5,13 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 ## Unreleased
 
 ### Changed
+- **The preview drawer (Eye icon) now sits at the bottom of the file panel only**, not under the Folder Tree too. The tree keeps its full height.
+- **Double-clicking a folder name in the Folder Tree also expands its sub-folders** (the arrow still works; a double-click never folds it again).
+- **Right-clicking a folder in the Folder Tree opens the same menu as in the file panel.** The file panel shows the folder selected in its parent, so Cut, Copy, Paste, Rename, Delete and the rest work on it. **New** then creates next to the folder, as it does in the file panel. Drives, Google Drive and Mobile Drop rows keep the short menu.
 - **Open with > Choose App... is now a pop-up window.** It lists all programs in a scrolling list with a search box (double-click, Enter or **Open** runs one, **Browse...** picks any `.exe`). The old fly-out list could not be scrolled, so programs further down could not be reached.
 
 ### Fixed
+- **Right-click after a Folder Tree menu.** While the tree's menu was open, right-clicking another folder did nothing.
 - **Paste on a sub-folder.** Right-clicking a folder and choosing **Paste** now pastes into that folder (like File Explorer). It used to paste into the open folder, so nothing seemed to happen. A folder cannot be pasted into itself.
 - **Folders with `[ ]`, `$` or a backtick in their name can be opened.** Opening one from the file panel or folder tree jumped straight back to the previous folder, because the `cd` typed into PowerShell failed on the name.
 
