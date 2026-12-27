@@ -12,7 +12,6 @@ mod gdrive;
 mod gdrive_auth;
 mod gdrive_transfer;
 mod lan_share;
-mod localtime;
 mod paste;
 mod pty;
 mod search;
@@ -20,6 +19,7 @@ mod secrets;
 mod shell_icons;
 mod tree_newest;
 
+use boonsh_core::localtime;
 use ai_chats::*;
 use basket::*;
 use bulk_rename::*;

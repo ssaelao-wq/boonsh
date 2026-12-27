@@ -1,0 +1,13 @@
+[package]
+name = "boonsh-core"
+version = "0.10.11"
+description = "boonsh's file manager logic, free of any UI toolkit (used by the Tauri app and the native app)"
+license = "MIT"
+repository = "https://github.com/ssaelao-wq/boonsh"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading"] }

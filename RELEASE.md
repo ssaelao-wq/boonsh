@@ -4,6 +4,12 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 
 ## Unreleased
 
+### Internal
+- A first native window (`boonsh-native`, no WebView) opens a folder, the tree and the file list with 28-70 MB of memory instead of 600-1,000 MB. Not part of the installers yet.
+- File listing, drives and local-time logic moved into a UI-free `boonsh-core` crate (groundwork for a lighter native window). No change in behaviour.
+
+## 0.10.11 (2026-12-27)
+
 ### Improved
 - **Big folders open much faster in all three views.** The file panel now draws only the files in view (plus a few rows around them) instead of every file. Checked in the real app with 10,000 and 50,000 files: about 40-50 items on screen instead of 10,000-50,000, first files shown in 0.2-0.5 s, and Select All, click-select and fast scrolling still work. Folders under 150 items, and Details view with group headers, are drawn in full as before. The folder colour lookup (newest change inside each folder) also runs only for the folders in view.
 

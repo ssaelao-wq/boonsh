@@ -1,10 +1,16 @@
 # boonsh Features Specification and User Manual
 
-This document describes everything boonsh can do, how to use it, and where its limits are. It describes **version 0.10.10**. For what changed in each release see `RELEASE.md`. For how the code is built see `CLAUDE.md`.
+This document describes everything boonsh can do, how to use it, and where its limits are. It describes **version 0.10.11**. For what changed in each release see `RELEASE.md`. For how the code is built see `CLAUDE.md`.
 
 **boonsh** is a Windows desktop app that puts a file manager and a PowerShell terminal side by side. Browse folders on the left, type commands on the right, and the two stay in sync.
 
 **License.** boonsh is **free software under the MIT License**: anyone may use, copy, change and share it, for free, as long as the copyright line and the license text stay with it. There is no warranty. The text is in the file `LICENSE` ("Copyright (c) 2026 Somboon L."), it is shown by the Windows installer, and it is in the app under Settings, **About** (section 10). The licenses of the libraries boonsh is built with are in `THIRD_PARTY_LICENSES.txt`, which the installer puts next to the app. Downloads (the installers) are on the project's GitHub **Releases** page: https://github.com/ssaelao-wq/boonsh/releases.
+
+> **New in 0.10.11**
+> - [View modes](#view-modes-header-icons-remembered-between-runs): folders with thousands of files open in a fraction of a second; the file panel draws only the files in view.
+> - [Folder tree](#folder-tree): the right-click menu is the file panel's, double-clicking a folder name expands it and double-clicking again folds it, and the preview drawer sits under the file panel only.
+> - [Right-click menus](#6-right-click-menus): **Open with > Choose App...** is a pop-up window with search.
+> - Fixes: folders with `[ ] $` in the name now open; **Paste** on a right-clicked sub-folder pastes into it.
 
 > **New in 0.10.10**
 > - [Navigating](#3-navigating): a **New** button in the header toolbar (Folder, Text Document), next to Up / Refresh. Creating a folder or text document, from there or from the right-click menu, now opens its name for editing right away, selected, like File Explorer.
