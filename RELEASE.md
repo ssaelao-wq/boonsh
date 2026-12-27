@@ -4,19 +4,13 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 
 ## Unreleased
 
-### Changed
-- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
-
-### Internal
-- A first native window (`boonsh-native`, no WebView) opens a folder, the tree and the file list with 28-70 MB of memory instead of 600-1,000 MB. Not part of the installers yet.
-- File listing, drives and local-time logic moved into a UI-free `boonsh-core` crate (groundwork for a lighter native window). No change in behaviour.
-
 ## 0.10.11 (2026-12-27)
 
 ### Improved
 - **Big folders open much faster in all three views.** The file panel now draws only the files in view (plus a few rows around them) instead of every file. Checked in the real app with 10,000 and 50,000 files: about 40-50 items on screen instead of 10,000-50,000, first files shown in 0.2-0.5 s, and Select All, click-select and fast scrolling still work. Folders under 150 items, and Details view with group headers, are drawn in full as before. The folder colour lookup (newest change inside each folder) also runs only for the folders in view.
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 - **The preview drawer (Eye icon) now sits at the bottom of the file panel only**, not under the Folder Tree too. The tree keeps its full height.
 - **Double-clicking a folder name in the Folder Tree also expands its sub-folders** (the arrow still works); double-clicking an expanded folder folds it again.
 - **Right-clicking a folder in the Folder Tree opens the same menu as in the file panel.** The file panel shows the folder selected in its parent, so Cut, Copy, Paste, Rename, Delete and the rest work on it. **New** then creates next to the folder, as it does in the file panel. Drives, Google Drive and Mobile Drop rows keep the short menu.
@@ -26,6 +20,10 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 - **Right-click after a Folder Tree menu.** While the tree's menu was open, right-clicking another folder did nothing.
 - **Paste on a sub-folder.** Right-clicking a folder and choosing **Paste** now pastes into that folder (like File Explorer). It used to paste into the open folder, so nothing seemed to happen. A folder cannot be pasted into itself.
 - **Folders with `[ ]`, `$` or a backtick in their name can be opened.** Opening one from the file panel or folder tree jumped straight back to the previous folder, because the `cd` typed into PowerShell failed on the name.
+
+### Internal
+- A first native window (`boonsh-native`, no WebView) opens a folder, the tree and the file list with 28-70 MB of memory instead of 600-1,000 MB. Not part of the installers yet.
+- File listing, drives and local-time logic moved into a UI-free `boonsh-core` crate (groundwork for a lighter native window). No change in behaviour.
 
 ## 0.10.10 (2026-11-04)
 
@@ -37,6 +35,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 - **Text file thumbnails.** The Thumbnails view now shows a small preview of a text file's own content, the same thing the Preview panel shows: a rendered preview (headings, bold, lists) for `.md` files, and a peek at the first lines for any other text file (`.txt`, `.sql`, `.json`, `.log`, source code, and the rest) — instead of always the file type's icon.
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 - **Monospace font switched to JetBrains Mono.** Used everywhere `--font-mono` applies (the terminal, file list details, hotkey badges, and more). Bundled with the app (Regular, Italic, Bold, Bold Italic) so it renders correctly even on a PC where it isn't separately installed.
 - **Open with menu, redesigned like File Explorer.** The previously-used program for a file's type now shows directly above *Open with*, one click to reopen it. *Open with* itself opens straight to the **Recommended** programs for that file type, with **Choose App...** at the bottom; choosing it opens **Other programs** (plus **Browse...**) as its own flyout, instead of a separate dialog. Every program in all three lists now shows its own small icon.
 - **Right-click menu, shortened with an icon toolbar.** A row of icon + text buttons — **Cut, Copy, Paste, Rename, Delete** — sits at the top of the file/folder right-click menu, like File Explorer's command bar; these five no longer also take up a full-width row each further down. A button greys out when its action isn't available right now (e.g. Paste with nothing on the clipboard).
@@ -79,6 +78,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 - **Command blocks in the command line.** Every command and its output is one section: a thin line above each command, and a mark in a small left margin that is green when the command worked and red when it failed (hover it for the exit code or "PowerShell error", how long it took and when it started). **Ctrl+Up / Ctrl+Down** jump to the previous / next command. Right-click a command or its output for **Copy Command Output** and **Select Command Output**. The `cd` boonsh types when you open a folder gets its own block; `cls` clears them. Nothing extra is printed, so Find Text and Export Screen are unchanged.
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 - **Manual:** the Drag and drop section explains how to move instead of copy (hold Shift while dropping), what each drop target does with and without Shift, and the keyboard alternatives (F6, Ctrl+X / Ctrl+V).
 
 ### Fixed
@@ -122,6 +122,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 - **Folder Tree colours by Date Modified:** today = orange, within 30 days = the usual yellow, more than 30 days = dim yellow, more than a year = grey. Hovering a folder shows its Date Modified.
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 - A clash no longer becomes `report - Copy.txt` / `report (2).txt`; Keep Both names are `report-02.txt`, `report-03.txt` ...
 - After a long paste, boonsh no longer jumps back to the folder it pasted into if you went elsewhere meanwhile.
 - **Security:** the app window now has a Content Security Policy (only boonsh's own scripts run; the page may only connect to the three AI services), and the file protocol used for thumbnails and videos refuses known secret folders (`.ssh`, `.aws`, browser profiles, Windows credentials ...).
@@ -144,6 +145,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 - **History Commands:** a clock button in front of **Commands** lists the last 20 commands run in the active screen (each screen of a split tab has its own list), newest at the bottom, about 10 in view and the rest a scroll up; long commands wrap. Click one to put it on the command line (replacing what is typed there) so you can check it and press Enter. A repeated command (upper / lower case ignored) moves to the bottom instead of showing twice. Input typed into a running program (a password, an answer to a question) is never kept. Memory only: the list is gone when the tab closes or boonsh exits.
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 - **Search bar at the bottom of the file panel:** the header's magnifier (Toggle Search Bar) now opens a one-line search bar under the files, with the `?` options and an icon-only Subfolders button; clicking the magnifier again (or Esc) closes it and clears the search. Messages and the options panel open above the bar. The floating two-line box in the header is gone.
 
 ## 0.10.2 (2026-10-12)
@@ -202,6 +204,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 ## 0.9.8 (2026-10-07)
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 
 - Command line tabs: the tab names (and the x) are always white, in the dark and the light theme, and the idle tabs use a darker shade of their color so the white text stays easy to read.
 
@@ -217,6 +220,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 - **Settings, CONST Global Var** (below Global Var): constants with a Name, a Value and a Description, such as `{IP}` = 202.283.242.97. Write `{IP}` in a command and the value is typed in its place. They are saved and stay until you delete them; renaming one updates your commands.
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 
 - The group buttons in Settings, Commands (New group, Rename, Delete, and the new Import / Export) are **icons only** with a tooltip, to save room; the icons are colored.
 - The command line header shows a **CONST Global Var** button (when at least one constant exists) next to Global Var; click a constant to type its value at the prompt.
@@ -234,6 +238,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 ## 0.9.5 (2026-10-07)
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 
 - **The Admin / normal user button now changes only the active tab.** Before, it restarted the whole app, which closed every tab. Now the other tabs keep running as they are. An Administrator tab runs in a small separate helper process that Windows asks you to approve (one permission prompt per tab you switch to Administrator); the button shows the login of the active tab, and Administrator tabs have a green shield icon. If the permission prompt is refused the tab goes back to the app's own login. Switching restarts that tab's shell (it asks first when a program is running in it).
 
@@ -244,6 +249,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 ## 0.9.4 (2026-10-07)
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 
 - The terminal header no longer shows the text "Interactive Terminal" / "PowerShell (Administrator)" (admin mode is still shown by the green shield icon, the green `<name> (Admin)` button and the `admin >` prompt).
 
@@ -270,6 +276,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 - Terminal: the bottom pixels of the last prompt line were cut off. One empty row is now kept under the prompt.
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 
 - Status bar text is colored (counts blue, selection amber, shell green, busy message orange) with separate tones for the dark and light themes.
 
@@ -282,6 +289,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 ## 0.9.1 (2026-10-03)
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 - **The built-in `move` and `copy` commands now type `move {SELEC} {DEST}` and `copy {SELEC} {DEST}`** at the prompt (they typed just `move ` / `copy `), so new users see Global Variables at work. The usage hint under the bar is unchanged. A saved `move` / `copy` that was never edited is updated; an edited one is kept.
 
 ### Added
@@ -296,6 +304,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 ## 0.8.2 (2026-10-03)
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 - **Group lines now end with a `>` too:** `2026 July > CSV >`. The `>` after a name collapses that group (after `CSV`: only CSV, giving `2026 July > CSV v`; after `2026 July`: all of July, giving `2026 July v`). Before, the last name had no `>`.
 - **A proper `README.md`** for the project's GitHub page: what boonsh is, screenshots, which installer to download, step-by-step installation of the setup .exe and of the .msi (with silent-install commands), updating, uninstalling, first steps, troubleshooting, building from source and the license. Documentation only; the app itself is unchanged.
 
@@ -314,6 +323,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 - **Settings, Quick Access.** A new group in the Settings dialog lists Drive (C:), Home, Desktop, Downloads, Documents and your other drives with a check box each. Tick or untick to show or hide an item in the Quick Access row. Folders added by right-click are listed at the end. A counter shows how many of the 6 allowed items are used, and a seventh is refused with a message. *Reset Quick Access* restores the defaults. Right-click *Add to Quick Access* and right-click *Remove* work as before.
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 - **The default Quick Access row is now Home, Desktop, Downloads, Documents and the C: drive** (before: the first six of the folders and drives, which also put Drive D: in). Lists you already have are kept as they are.
 
 ### Fixed
@@ -345,6 +355,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
   - Right-click shows one entry, **Assign to Global Var**, with a submenu listing every variable and its value.
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 - **The search box is now a floating two-line box,** 50% wider (360 px instead of 240 px). Long queries wrap and can be scrolled when they need more than two lines. The header keeps its height; the box floats over the panels below. Enter adds no line break, and pasted line breaks become spaces. Error and note bubbles and the `?` options panel now open below the box.
 
 ### Fixed
@@ -402,6 +413,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 - **Search errors in plain words.** A query that can't be read gets a red border and a message instead of silently finding nothing. A "Searching..." note shows during long scans.
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 - **Dates are shown in local time.** The Date Modified column used to show UTC. Zip timestamps and `filedate:` use local time too.
 - **Search runs in the background.** It waits for a pause in typing, a newer search cancels an older one, and the window stays responsive.
 
@@ -430,6 +442,7 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 - **Compact header.** Icons sit closer together, with a divider between the navigation and clipboard icons.
 
 ### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
 - The terminal uses the app's fixed-width font (Cascadia Code) at 12px, the same text size as the file panel.
 
 ### Fixed
