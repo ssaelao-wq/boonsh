@@ -5,6 +5,9 @@
 pub mod dir_watch;
 pub mod drives;
 pub mod folder_size;
+pub mod frequent;
 pub mod listing;
 pub mod localtime;
+pub mod paste;
+pub mod shell_image;
 pub mod tree_newest;

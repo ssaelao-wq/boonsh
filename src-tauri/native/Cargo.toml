@@ -12,5 +12,6 @@ path = "src/main.rs"
 
 [dependencies]
 boonsh-core = { path = "../core" }
+trash = "5"
 slint = { version = "1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2"] }
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

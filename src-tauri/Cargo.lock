@@ -497,6 +497,8 @@ name = "boonsh-core"
 version = "0.10.11"
 dependencies = [
  "serde",
+ "serde_json",
+ "trash",
  "windows 0.61.3",
 ]
 
@@ -506,6 +508,7 @@ version = "0.10.11"
 dependencies = [
  "boonsh-core",
  "slint",
+ "trash",
  "windows 0.61.3",
 ]
 
