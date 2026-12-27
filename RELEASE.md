@@ -4,9 +4,12 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 
 ## Unreleased
 
+### Improved
+- **Big folders open much faster in all three views.** The file panel now draws only the files in view (plus a few rows around them) instead of every file. Checked in the real app with 10,000 and 50,000 files: about 40-50 items on screen instead of 10,000-50,000, first files shown in 0.2-0.5 s, and Select All, click-select and fast scrolling still work. Folders under 150 items, and Details view with group headers, are drawn in full as before. The folder colour lookup (newest change inside each folder) also runs only for the folders in view.
+
 ### Changed
 - **The preview drawer (Eye icon) now sits at the bottom of the file panel only**, not under the Folder Tree too. The tree keeps its full height.
-- **Double-clicking a folder name in the Folder Tree also expands its sub-folders** (the arrow still works; a double-click never folds it again).
+- **Double-clicking a folder name in the Folder Tree also expands its sub-folders** (the arrow still works); double-clicking an expanded folder folds it again.
 - **Right-clicking a folder in the Folder Tree opens the same menu as in the file panel.** The file panel shows the folder selected in its parent, so Cut, Copy, Paste, Rename, Delete and the rest work on it. **New** then creates next to the folder, as it does in the file panel. Drives, Google Drive and Mobile Drop rows keep the short menu.
 - **Open with > Choose App... is now a pop-up window.** It lists all programs in a scrolling list with a search box (double-click, Enter or **Open** runs one, **Browse...** picks any `.exe`). The old fly-out list could not be scrolled, so programs further down could not be reached.
 

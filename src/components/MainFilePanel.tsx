@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { marked, Renderer } from 'marked';
 import { OpenWithApp, loadOpenWith, saveOpenWith, topApps, recordUse, removeApp, extOf } from '../openWith';
@@ -63,6 +63,7 @@ import {
   isDateColumn,
   visibleColumns,
 } from '../columns';
+import { useWindowed, WINDOW_MIN } from "../useWindowed";
 import { useMenuPosition } from '../useMenuPosition';
 import { PathVars, PathVarName, summarizeValue } from '../pathVars';
 import { GlobalVarDef } from '../globalVars';
@@ -413,24 +414,39 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
     };
   }, [resizing]);
 
+  // Long folders draw only what is in view (useWindowed); the icon / thumbnail lookups below then also ask
+  // only for those items, which is most of the saving in Thumbnails view (a text peek per file).
+  const thumbFiles = useMemo(() => items.filter((i) => !i.is_dir), [items]);
+  const hasGroupRows = useMemo(() => rows.some((r) => r.kind === 'group'), [rows]);
+  const winCount = viewMode === 'details' ? rows.length : viewMode === 'tiles' ? items.length : thumbFiles.length;
+  const winOn = winCount > WINDOW_MIN && !(viewMode === 'details' && hasGroupRows);
+  const win = useWindowed(winCount, winOn, viewMode);
+  const { first: winFirst, last: winLast } = win.range;
+  const shownItems = useMemo(() => {
+    if (!winOn) return items;
+    if (viewMode === 'details') return rows.slice(winFirst, winLast).flatMap((r) => (r.kind === 'item' ? [r.item] : []));
+    if (viewMode === 'tiles') return items.slice(winFirst, winLast);
+    return [...items.filter((i) => i.is_dir), ...thumbFiles.slice(winFirst, winLast)];
+  }, [winOn, viewMode, items, rows, thumbFiles, winFirst, winLast]);
+
   // the icon Windows shows for each file (the program that opens it), at the size this view draws icons
-  const windowsIcon = useFileIcons(items, viewMode === 'thumbnails' ? 36 : viewMode === 'tiles' ? 28 : 16, colPrefs.windowsIcons);
+  const windowsIcon = useFileIcons(shownItems, viewMode === 'thumbnails' ? 36 : viewMode === 'tiles' ? 28 : 16, colPrefs.windowsIcons);
   // a frame of each movie in the Thumbnails/Tiles view (Explorer's thumbnail), instead of the player's icon
-  const videoThumb = useThumbnails(items, (i) => !i.is_dir && isVideoExt(i.ext), 128, viewMode === 'thumbnails' || viewMode === 'tiles');
+  const videoThumb = useThumbnails(shownItems, (i) => !i.is_dir && isVideoExt(i.ext), 128, viewMode === 'thumbnails' || viewMode === 'tiles');
   // Windows' own thumbnail (the first page/sheet/slide) for common documents in the Thumbnails view, the same
   // picture Explorer shows for these — only asked for in Thumbnails view, where there is room for it to matter
   const docThumb = useThumbnails(
-    items,
+    shownItems,
     (i) => !i.is_dir && DOC_THUMB_EXTS.has(i.ext.toLowerCase()),
     128,
     viewMode === 'thumbnails'
   );
   // Google Drive's own content thumbnail (images, video, PDF, Docs/Sheets/Slides, Word, Excel, ...) in the
   // Thumbnails view, since those files have no local path for the Windows APIs above to draw a picture from
-  const gdriveThumb = useGDriveThumbnails(items, viewMode === 'thumbnails' && isGDrivePath(currentPath));
+  const gdriveThumb = useGDriveThumbnails(shownItems, viewMode === 'thumbnails' && isGDrivePath(currentPath));
   // A peek at a text file's own content in the Thumbnails view (the same idea as a video frame, for the many
   // types Windows has no thumbnail handler for), the same as the Preview panel's own "try it as text" fallback
-  const textPreview = useTextPreviews(items, wantsTextThumb, viewMode === 'thumbnails');
+  const textPreview = useTextPreviews(shownItems, wantsTextThumb, viewMode === 'thumbnails');
 
   // whether this plain file or folder was modified today (not a basket, not a gone/new basket item: those
   // already carry their own colour, which stays untouched)
@@ -439,18 +455,20 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
   // tree uses), so a folder gets exactly its tree row's colour (all four: orange / yellow / dim yellow / grey)
   const [newestBelow, setNewestBelow] = useState<Record<string, number>>({});
   useEffect(() => {
-    const folders = items.filter((i) => i.is_dir && plainItem(i) && !isToday(i.modified_timestamp)).map((i) => i.path);
+    // only the folders in view (a folder with thousands of sub-folders must not walk them all); answers
+    // for folders scrolled out of view are kept, and the backend caches them for 120 s anyway
+    const folders = shownItems.filter((i) => i.is_dir && plainItem(i) && !isToday(i.modified_timestamp)).map((i) => i.path);
     if (folders.length === 0) return;
     let stale = false;
     invoke<number[]>('tree_newest', { paths: folders, since: startOfToday() })
       .then((res) => {
-        if (!stale) setNewestBelow(Object.fromEntries(folders.map((p, i) => [p, res[i]])));
+        if (!stale) setNewestBelow((prev) => ({ ...prev, ...Object.fromEntries(folders.map((p, i) => [p, res[i]])) }));
       })
       .catch(() => {});
     return () => {
       stale = true;
     };
-  }, [items]);
+  }, [shownItems]);
   // a folder's colour: its own date or the newest below it, whichever is newer (FolderTree's rule)
   const folderAgeOf = (item: FileItem) =>
     fileAge(Math.max(item.modified_timestamp ?? 0, newestBelow[item.path] ?? 0) || undefined);
@@ -864,6 +882,14 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
     );
   };
 
+  // empty space standing in for the items that are not drawn (see useWindowed)
+  const gridSpacer = (h: number) => (h > 0 ? <div data-spacer="1" style={{ gridColumn: '1 / -1', height: h }} /> : null);
+  const tableSpacer = (h: number) => (
+    <tr data-spacer="1" style={{ height: h }}>
+      <td colSpan={columns.length} style={{ padding: 0, border: 0, height: h }} />
+    </tr>
+  );
+
   // One Thumbnails-view card: a real picture when one is available (a local image/video/document, or on
   // Google Drive Drive's own content thumbnail for images, video, PDF, Docs/Sheets/Slides, Word, Excel, ...),
   // else the icon.
@@ -915,9 +941,9 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
   // files never look like they continue the folder row.
   const renderThumbnailsSplitGrid = () => {
     const folders = items.filter((i) => i.is_dir);
-    const files = items.filter((i) => !i.is_dir);
+    const files = thumbFiles;
     return (
-      <div className="file-grid-split" onClick={handleBackgroundClick}>
+      <div className="file-grid-split" ref={win.scrollRef} onClick={handleBackgroundClick}>
         {isLanPath(currentPath) && items.length === 0 && (
           <div style={{ textAlign: 'center', padding: '40px 24px', color: 'var(--text-muted)' }}>
             <div style={{ maxWidth: 440, margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
@@ -988,7 +1014,11 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
         {files.length > 0 && (
           <div className="files-section">
             <div className="grid-section-label">Files</div>
-            <div className="file-grid file-grid-nested">{files.map((item) => renderThumbCard(item))}</div>
+            <div className="file-grid file-grid-nested" ref={win.contentRef as React.Ref<HTMLDivElement>}>
+              {gridSpacer(win.range.padTop)}
+              {files.slice(win.range.first, win.range.last).map((item) => renderThumbCard(item))}
+              {gridSpacer(win.range.padBottom)}
+            </div>
           </div>
         )}
       </div>
@@ -1054,7 +1084,7 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
       ) : viewMode === 'thumbnails' ? (
         renderThumbnailsSplitGrid()
       ) : viewMode === 'tiles' ? (
-        <div className="file-tiles-grid" onClick={handleBackgroundClick}>
+        <div className="file-tiles-grid" ref={(el) => { win.scrollRef.current = el; win.contentRef.current = el; }} onClick={handleBackgroundClick}>
           {isLanPath(currentPath) && items.length === 0 && (
             <div style={{ textAlign: 'center', padding: '40px 24px', color: 'var(--text-muted)', width: '100%', gridColumn: '1 / -1' }}>
               <div style={{ maxWidth: 440, margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
@@ -1096,7 +1126,8 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
               </div>
             </div>
           )}
-          {items.map((item) => {
+          {gridSpacer(win.range.padTop)}
+          {items.slice(win.range.first, win.range.last).map((item) => {
             const isSelected = selectedPaths.has(item.path);
             const fileTypeStr = item.is_dir
               ? 'File Folder'
@@ -1155,9 +1186,10 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
               </div>
             );
           })}
+          {gridSpacer(win.range.padBottom)}
         </div>
       ) : (
-        <div className="file-table-wrapper" onClick={handleBackgroundClick}>
+        <div className="file-table-wrapper" ref={win.scrollRef} onClick={handleBackgroundClick}>
           <table className="file-table">
             <thead>
               <tr>
@@ -1195,7 +1227,8 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody ref={win.contentRef as React.Ref<HTMLTableSectionElement>}>
+              {win.range.padTop > 0 && tableSpacer(win.range.padTop)}
               {isLanPath(currentPath) && rows.length === 0 && (
                 <tr>
                   <td colSpan={columns.length} style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
@@ -1239,7 +1272,8 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
                   </td>
                 </tr>
               )}
-              {rows.map((row, rowIndex) => {
+              {rows.slice(win.range.first, win.range.last).map((row, sliceIndex) => {
+                const rowIndex = win.range.first + sliceIndex;
                 if (row.kind === 'group') {
                   return (
                     <tr
@@ -1344,6 +1378,7 @@ export const MainFilePanel: React.FC<MainFilePanelProps> = ({
                   </tr>
                 );
               })}
+              {win.range.padBottom > 0 && tableSpacer(win.range.padBottom)}
             </tbody>
           </table>
         </div>

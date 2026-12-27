@@ -222,11 +222,10 @@ const FolderTreeNode: React.FC<FolderTreeNodeProps> = ({
         style={{ paddingLeft: `${depth * 12 + 6}px` }}
         onClick={handleFolderClick}
         onDoubleClick={() => {
-          // the two clicks already opened the folder; the second one also expands it (never folds it again)
-          if (showCaret && !isExpanded) {
-            if (children.length === 0) fetchSubfolders();
-            setIsExpanded(true);
-          }
+          // the two clicks already opened the folder; a double-click also expands it, or folds it when it is open
+          if (!showCaret) return;
+          if (!isExpanded && children.length === 0) fetchSubfolders();
+          setIsExpanded(!isExpanded);
         }}
         onContextMenu={(e) => onContextMenu(e, path, name, parentPath)}
         title={

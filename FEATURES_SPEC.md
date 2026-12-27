@@ -196,6 +196,8 @@ The open folder updates by itself when another program changes it: a file saved 
 
 Both grid views lay out cards at a fixed size (small cards in Tiles, large cards in Thumbnails); with only a few items in the folder the cards stay their normal size and the extra space is left empty, rather than stretching to fill the window.
 
+**Big folders:** a folder with more than 150 items draws only the files in view (plus a few rows around them), so a folder of 10,000 or 50,000 files opens in a fraction of a second and scrolls smoothly. You do not see any difference: Select All, Shift-click ranges, sorting and the status bar still cover every file. The one exception is Details view with grouping on, which still draws every row.
+
 ### File icons
 **As in Windows Explorer:** in every view a file shows the icon Windows gives it: the icon of the program that opens that file type on your PC (a `.pdf` you open with Brave shows the Brave icon, `.csv` the Excel icon, `.html` the Chrome icon, and so on). Programs (`.exe`), shortcuts (`.lnk`, `.url`) and icon files (`.ico`) show their own icon, file by file. A file type no program opens shows Windows' plain page. Folders keep boonsh's yellow folder, and baskets their violet basket. The icons are drawn sharp at your display scaling. If you change a default app in Windows while boonsh is open, the icons update when you come back to boonsh. To go back to boonsh's own simple line icons, untick **Show file icons from Windows** in Settings > Files Column.
 
