@@ -14,12 +14,12 @@ mod gdrive_transfer;
 mod lan_share;
 mod paste;
 mod pty;
-mod search;
 mod secrets;
 mod shell_icons;
 mod tree_newest;
 
 use boonsh_core::localtime;
+use boonsh_core::search;
 use ai_chats::*;
 use basket::*;
 use bulk_rename::*;
@@ -46,6 +46,7 @@ pub fn try_run_helper() -> Option<i32> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let _ = boonsh_core::search_run::BASKET_LINKS.set(|p| basket::link_count(p));
     cmdvars::remove_stale_vars_files();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())

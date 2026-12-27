@@ -124,7 +124,15 @@ export function App() {
   useEffect(() => {
     if (searchQuery && !showSearch) setShowSearch(true);
   }, [searchQuery]);
-  const [showTerminal, setShowTerminal] = useState<boolean>(true); // command line panel (hidden, not closed: the shell keeps running)
+  // Command line panel: hidden at start (hiding it later keeps the shell running). Nothing of it exists until it is
+  // first shown (`terminalStarted`): no xterm, no PTY, no shell, so a session that never needs it pays nothing.
+  const [showTerminal, setShowTerminal] = useState<boolean>(false);
+  const [terminalStarted, setTerminalStarted] = useState<boolean>(false);
+  useEffect(() => {
+    if (showTerminal) setTerminalStarted(true);
+  }, [showTerminal]);
+  const firstPromptRef = useRef(false); // the first shell has shown its prompt
+  const promptWaitersRef = useRef<(() => void)[]>([]);
   // AI Assistant panel, under the command line panel (remembered between runs)
   const [showAssistant, setShowAssistant] = useState<boolean>(() => localStorage.getItem('boonsh_ai_panel') === '1');
   const toggleAssistant = (on = !showAssistant) => {
@@ -259,7 +267,7 @@ export function App() {
     renameTab,
     recolorTab,
     moveTab,
-  } = useTerminalTabs({ currentPathRef, pendingCmdRef, onFollow: followTab });
+  } = useTerminalTabs({ currentPathRef, pendingCmdRef, onFollow: followTab, enabled: terminalStarted });
   // The folder the active screen's shell is in: command templates are expanded against it (`.\name` paths), which
   // is not always the file panel's folder (switching between two panes does not move the shell)
   const shellCwdRef = {
@@ -341,7 +349,23 @@ export function App() {
 
   // Shell -> GUI: a tab's prompt reported its cwd (e.g. after a typed `cd`).
   // Skip when it matches the last requested folder so a GUI-initiated cd doesn't refetch/reset selection.
+  // Show the command line panel and wait until its first shell is at a prompt (for what types into it)
+  const ensureTerminal = (): Promise<void> => {
+    if (firstPromptRef.current) {
+      if (!showTerminal) setShowTerminal(true);
+      return Promise.resolve();
+    }
+    setShowTerminal(true);
+    return new Promise((resolve) => {
+      promptWaitersRef.current.push(resolve);
+      setTimeout(resolve, 8000); // a shell that never starts must not hang the caller
+    });
+  };
   const handleShellCwdChange = (id: string, path: string) => {
+    if (!firstPromptRef.current) {
+      firstPromptRef.current = true;
+      promptWaitersRef.current.splice(0).forEach((r) => r());
+    }
     // The program ended and the prompt is back in the old folder: take the shell to the folder the GUI is in now
     const held = heldCdRef.current[id] ?? null;
     if (held !== null) {
@@ -1239,10 +1263,10 @@ export function App() {
       return n;
     },
     insertCommand: async (text) => {
+      await ensureTerminal();
       const id = activeTabIdRef.current;
       if (!id) throw new Error('There is no command line tab.');
       if (atPromptRef.current[id] === false) throw new Error('A program is still running in the active command line tab; the command was not typed.');
-      setShowTerminal(true);
       await pickCommand(text);
       // keep it as the pending line: a folder change then clears it, sends the cd and types it again, instead of
       // gluing the cd onto it (the user's first keystroke ends this, as for command templates)
@@ -1285,8 +1309,7 @@ export function App() {
   };
   const toast = (message: string) => setRenameToast({ message, undoable: false });
   const typeAtPrompt = (item: CommandItem) => {
-    if (!showTerminal) setShowTerminal(true);
-    setPaletteRequest({ id: Date.now(), item });
+    ensureTerminal().then(() => setPaletteRequest({ id: Date.now(), item }));
   };
   // New folder / text document (palette, toolbar "New" button, file panel's right-click New submenu): a free
   // name, selected, with the Rename box open at once, like File Explorer.
@@ -2016,6 +2039,7 @@ export function App() {
         {/* Right Panel Column (Dedicated Interactive PowerShell Terminal) */}
         <div className="right-column" style={rightShown ? undefined : { display: 'none' }}>
           <div style={{ flex: '1 1 0%', minHeight: 0, display: showTerminal ? 'flex' : 'none', flexDirection: 'column' }}>
+          {terminalStarted && (
           <TerminalPanel
             currentPath={currentPath}
             theme={theme}
@@ -2053,6 +2077,7 @@ export function App() {
             hotkeysOn={!showSettings}
             onOpenSettings={() => openSettings()}
           />
+          )}
           </div>
 
           {/* AI Assistant, under the command line panel */}

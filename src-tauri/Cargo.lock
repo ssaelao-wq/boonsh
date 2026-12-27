@@ -496,10 +496,13 @@ dependencies = [
 name = "boonsh-core"
 version = "0.10.11"
 dependencies = [
+ "regex-lite",
  "serde",
  "serde_json",
  "trash",
+ "walkdir",
  "windows 0.61.3",
+ "zip",
 ]
 
 [[package]]

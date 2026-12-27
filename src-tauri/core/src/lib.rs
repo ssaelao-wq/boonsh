@@ -9,5 +9,8 @@ pub mod frequent;
 pub mod listing;
 pub mod localtime;
 pub mod paste;
+pub mod search;
+pub mod search_run;
 pub mod shell_image;
 pub mod tree_newest;
+pub mod zip_ops;

@@ -4,6 +4,9 @@ New features and fixes of each boonsh release, newest first. Changes go under **
 
 ## Unreleased
 
+### Changed
+- The command line panel is hidden when boonsh starts, and its shell is only started the first time you show it (terminal icon, command palette or the AI Assistant). Lower memory and a faster start for sessions that never need it; hiding it afterwards still keeps the shell running.
+
 ### Internal
 - A first native window (`boonsh-native`, no WebView) opens a folder, the tree and the file list with 28-70 MB of memory instead of 600-1,000 MB. Not part of the installers yet.
 - File listing, drives and local-time logic moved into a UI-free `boonsh-core` crate (groundwork for a lighter native window). No change in behaviour.

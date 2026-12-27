@@ -3,6 +3,7 @@
 //! status bar, live refresh. Everything on screen is driven from the UI thread through `STATE`.
 
 use boonsh_core::{dir_watch, drives, frequent, listing, localtime, paste};
+use std::process::Command;
 use std::collections::HashMap;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -81,6 +82,7 @@ slint::slint! {
         out property <length> grid-w: file-area.width - 16px;
         callback set-view(int);
         in property <[bool]> marks;
+        in property <[bool]> cuts;
         in-out property <bool> ctrl-down;
         in-out property <bool> shift-down;
         callback select-click(int, bool, bool);
@@ -95,6 +97,48 @@ slint::slint! {
         in property <bool> dialog-input-on;
         in-out property <string> dialog-input;
         public function open-cmenu() { cmenu.show(); }
+        in-out property <bool> search-open;
+        in-out property <string> search-text;
+        in-out property <bool> search-sub: true;
+        in property <string> search-error;
+        in property <string> search-help;
+        in-out property <bool> search-help-open;
+        in-out property <bool> settings-open;
+        in property <int> freq-count: 3;
+        callback set-freq(int);
+        callback qa-add();
+        callback qa-remove(int);
+        callback qa-reset();
+        callback search-toggle();
+        public function focus-search() { sin.focus(); }
+        callback search-changed(string);
+        callback search-close();
+        in property <bool> job-card;
+        in property <string> job-title;
+        in property <string> job-detail;
+        in property <float> job-frac;
+        in property <bool> job-paused;
+        callback job-pause();
+        callback job-cancel();
+        in-out property <bool> preview-open;
+        in-out property <length> preview-h: 240px;
+        in property <string> preview-name;
+        in property <string> preview-text;
+        in property <string> preview-info;
+        in property <bool> preview-has-image;
+        in property <image> preview-image;
+        callback theme-changed(bool);
+        public function set-scheme(d: bool) { Pal.dark = d; Palette.color-scheme = d ? ColorScheme.dark : ColorScheme.light; }
+        callback preview-toggle();
+        callback terminal-click();
+        in property <bool> dual;
+        in property <int> active-side: 0;
+        in property <[Row]> other-rows;
+        in property <string> other-path;
+        callback dual-toggle();
+        callback pane-click(int, bool);
+        callback pane-switch();
+        callback transfer(bool);
         callback cut-click();
         callback copy-click();
         callback paste-click();
@@ -184,7 +228,7 @@ slint::slint! {
                     }
                     HorizontalLayout {
                         spacing: 1px; horizontal-stretch: 0;
-                        IconBtn { icon: @image-url("../assets/icons/search.svg"); }
+                        IconBtn { icon: @image-url("../assets/icons/search.svg"); active: root.search-open; clicked => { root.search-toggle(); } }
                     }
                     HorizontalLayout {
                         spacing: 1px; alignment: start; horizontal-stretch: 0;
@@ -193,16 +237,16 @@ slint::slint! {
                         IconBtn { icon: @image-url("../assets/icons/grid-3x3.svg"); active: root.view == 2; clicked => { root.set-view(2); } }
                         Divider {}
                         IconBtn { icon: @image-url("../assets/icons/folder-tree.svg"); active: true; }
-                        IconBtn { icon: @image-url("../assets/icons/columns-2.svg"); }
+                        IconBtn { icon: @image-url("../assets/icons/columns-2.svg"); active: root.dual; clicked => { root.dual-toggle(); } }
                         IconBtn { icon: @image-url("../assets/icons/smartphone.svg"); }
-                        IconBtn { icon: @image-url("../assets/icons/eye.svg"); }
-                        IconBtn { icon: @image-url("../assets/icons/terminal.svg"); }
+                        IconBtn { icon: @image-url("../assets/icons/eye.svg"); active: root.preview-open; clicked => { root.preview-toggle(); } }
+                        IconBtn { icon: @image-url("../assets/icons/terminal.svg"); clicked => { root.terminal-click(); } }
                         IconBtn { icon: @image-url("../assets/icons/command.svg"); }
-                        IconBtn { icon: @image-url("../assets/icons/settings.svg"); }
+                        IconBtn { icon: @image-url("../assets/icons/settings.svg"); active: root.settings-open; clicked => { root.settings-open = !root.settings-open; } }
                         Divider {}
                         IconBtn {
                             icon: Pal.dark ? @image-url("../assets/icons/sun.svg") : @image-url("../assets/icons/moon.svg");
-                            clicked => { Pal.dark = !Pal.dark; Palette.color-scheme = Pal.dark ? ColorScheme.dark : ColorScheme.light; }
+                            clicked => { root.set-scheme(!Pal.dark); root.theme-changed(Pal.dark); }
                         }
                         IconBtn { icon: @image-url("../assets/icons/sparkles.svg"); }
                     }
@@ -281,8 +325,31 @@ slint::slint! {
                         }
                     }
                 }
-                // file list
+                // file list: one pane, or two side by side (the active one is the app's own state, the other a plain list)
+                pane-area := Rectangle {
+                horizontal-stretch: 1;
+                if root.dual : Rectangle {
+                    x: root.active-side == 0 ? parent.width / 2 : 0px; width: parent.width / 2; height: parent.height; background: Pal.panel;
+                    Rectangle { y: 0px; height: 26px; background: Pal.panel2;
+                        Text { x: 8px; width: parent.width - 16px; text: root.other-path; color: Pal.muted; font-size: 11px; font-family: "Cascadia Code"; overflow: elide; vertical-alignment: center; height: parent.height; }
+                        TouchArea { clicked => { root.pane-click(-1, false); } } }
+                    ListView {
+                        y: 26px; height: parent.height - 26px;
+                        for r[i] in root.other-rows : Rectangle {
+                            height: 24px; background: ora.has-hover ? Pal.hover : transparent;
+                            if r.is_dir : Image { x: 8px; y: 4px; width: 16px; height: 16px; source: Pal.dark ? r.icon-dark : r.icon-light; }
+                            if !r.is_dir && r.has-pic : Image { x: 8px; y: 4px; width: 16px; height: 16px; source: r.pic; }
+                            Text { x: 30px; width: parent.width - 150px; text: r.name; color: Pal.text; overflow: elide; vertical-alignment: center; height: parent.height; }
+                            Text { x: parent.width - 110px; width: 100px; text: r.date; color: Pal.muted; font-size: 11px; overflow: elide; vertical-alignment: center; height: parent.height; }
+                            ora := TouchArea { clicked => { root.pane-click(i, false); } double-clicked => { root.pane-click(i, true); } }
+                        }
+                    }
+                }
+                if root.dual : Rectangle { x: root.active-side == 0 ? 0px : parent.width / 2; width: parent.width / 2; y: 0px; height: 2px; background: Pal.text; }
+                if root.dual : Rectangle { x: parent.width / 2 - 1px; width: 1px; y: 0px; height: parent.height; background: Pal.border; }
                 VerticalLayout {
+                    x: root.dual && root.active-side == 1 ? parent.width / 2 : 0px; y: 0px;
+                    width: root.dual ? parent.width / 2 : parent.width; height: parent.height;
                     Rectangle {
                         height: root.view == 0 ? 26px : 0px; visible: root.view == 0; background: Pal.panel2;
                         HorizontalLayout {
@@ -303,7 +370,7 @@ slint::slint! {
                             for cr in root.folder-chips : Rectangle {
                                 height: 36px;
                                 for c[k] in cr.cells : Rectangle {
-                                    x: 12px + k * 186px; y: 3px; width: 180px; height: 30px;
+                                    x: 12px + k * 186px; y: 3px; width: 180px; height: 30px; opacity: root.cuts[c.index] ? 0.45 : 1.0;
                                     border-radius: 4px; border-width: 1px;
                                     background: root.marks[c.index] ? Pal.selected : Pal.panel2;
                                     border-color: root.marks[c.index] ? Pal.text : (chta.has-hover ? Pal.muted : Pal.border);
@@ -326,7 +393,7 @@ slint::slint! {
                             height: root.view == 2 ? 132px : 70px;
                             for c[k] in gr.cells : Rectangle {
                                 x: 12px + k * (root.view == 2 ? 137px : 260px); y: 6px;
-                                width: root.view == 2 ? 125px : 250px; height: root.view == 2 ? 120px : 62px;
+                                width: root.view == 2 ? 125px : 250px; height: root.view == 2 ? 120px : 62px; opacity: root.cuts[c.index] ? 0.45 : 1.0;
                                 border-radius: 6px; border-width: 1px;
                                 background: root.marks[c.index] ? Pal.selected : (cta.has-hover ? Pal.hover : Pal.panel2);
                                 border-color: root.marks[c.index] ? Pal.text : (cta.has-hover ? Pal.muted : Pal.border);
@@ -360,7 +427,7 @@ slint::slint! {
                         visible: root.view == 0;
                         changed content-y => { root.grid-scrolled(Math.floor(-self.content-y / 24px), Math.ceil((-self.content-y + self.visible-height) / 24px)); }
                         for r[i] in root.rows : Rectangle {
-                            height: 24px;
+                            height: 24px; opacity: root.cuts[i] ? 0.45 : 1.0;
                             background: root.marks[i] ? Pal.selected : (ta.has-hover ? Pal.hover : transparent);
                             HorizontalLayout {
                                 spacing: 8px; padding-left: 8px; padding-right: 8px;
@@ -379,6 +446,59 @@ slint::slint! {
                         }
                     }
                     }
+                    if root.preview-open : Rectangle {
+                        height: root.preview-h; background: Pal.panel2;
+                        Rectangle { y: 0; height: 1px; background: Pal.border; }
+                        TouchArea { y: 0px; height: 6px; mouse-cursor: MouseCursor.row-resize; moved => { root.preview-h = max(80px, min(root.preview-h - (self.mouse-y - self.pressed-y), 500px)); } }
+                        Rectangle {
+                            y: 1px; height: 30px; background: Pal.panel;
+                            Text { x: 10px; width: parent.width - 50px; text: root.preview-name; color: Pal.muted; font-size: 11px; overflow: elide; vertical-alignment: center; height: parent.height; }
+                            Rectangle { x: parent.width - 32px; y: 3px; width: 24px; height: 24px; border-radius: 4px; background: pcx.has-hover ? Pal.hover : transparent;
+                                Text { text: "×"; color: Pal.muted; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                                pcx := TouchArea { clicked => { root.preview-toggle(); } } }
+                            Rectangle { y: parent.height - 1px; height: 1px; background: Pal.border; }
+                        }
+                        Rectangle {
+                            y: 32px; height: parent.height - 32px; clip: true;
+                            if root.preview-has-image : Image { source: root.preview-image; image-fit: contain; x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px; }
+                            if !root.preview-has-image && root.preview-text != "" : Text { x: 12px; y: 8px; width: parent.width - 24px; height: parent.height - 16px; text: root.preview-text; color: Pal.text; font-size: 12px; font-family: "Cascadia Code"; wrap: word-wrap; overflow: clip; }
+                            if !root.preview-has-image && root.preview-text == "" : Text { x: 12px; y: 8px; width: parent.width - 24px; text: root.preview-info; color: Pal.muted; font-size: 12px; wrap: word-wrap; }
+                        }
+                    }
+                    Rectangle {
+                        height: root.search-open ? 34px : 0px; visible: root.search-open; background: Pal.panel; 
+                        Rectangle { y: 0; height: 1px; background: Pal.border; }
+                        Rectangle {
+                            x: 8px; y: 5px; width: parent.width - 16px - 150px; height: 24px; border-width: 1px; border-color: Pal.muted; border-radius: 4px; background: Pal.panel2; clip: true;
+                            sin := TextInput {
+                                x: 8px; width: parent.width - 16px; height: parent.height; vertical-alignment: center;
+                                text <=> root.search-text; color: Pal.text; font-size: 12px; single-line: true;
+                                edited => { root.search-changed(self.text); }
+                                key-pressed(e) => { if (e.text == Key.Escape) { root.search-close(); return accept; } reject }
+                            }
+                            if root.search-text == "" : Text { x: 8px; text: "Search: name, filename:regex, filesize:, filetype:, path:  (? for help)"; color: Pal.dim; font-size: 12px; vertical-alignment: center; height: parent.height; }
+                        }
+                        Rectangle {
+                            x: parent.width - 150px; y: 5px; width: 24px; height: 24px; border-radius: 4px; border-width: 1px; border-color: root.search-help-open ? Pal.text : Pal.border; background: root.search-help-open ? Pal.selected : Pal.panel2;
+                            Text { text: "?"; color: Pal.text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.search-help-open = !root.search-help-open; } }
+                        }
+                        if root.search-help-open : Rectangle {
+                            x: 8px; y: 0px - self.height - 4px; width: parent.width - 16px; height: helpt.preferred-height + 20px; background: Pal.panel; border-width: 1px; border-color: Pal.border; border-radius: 4px;
+                            helpt := Text { x: 10px; y: 10px; width: parent.width - 20px; text: root.search-help; color: Pal.text; font-size: 11px; font-family: "Cascadia Code"; wrap: word-wrap; }
+                        }
+                        Rectangle {
+                            x: parent.width - 120px; y: 5px; width: 112px; height: 24px; border-radius: 4px; border-width: 1px;
+                            border-color: root.search-sub ? Pal.text : Pal.border; background: root.search-sub ? Pal.selected : Pal.panel2;
+                            Text { text: "Subfolders"; color: Pal.text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.search-sub = !root.search-sub; root.search-changed(root.search-text); } }
+                        }
+                        if root.search-error != "" : Rectangle {
+                            x: 8px; y: -26px; width: min(parent.width - 16px, errt.preferred-width + 20px); height: 24px; background: Pal.panel; border-width: 1px; border-color: Pal.border; border-radius: 4px;
+                            errt := Text { x: 10px; text: root.search-error; color: #f87171; font-size: 12px; vertical-alignment: center; height: parent.height; }
+                        }
+                    }
+                }
                 }
             }
             Rectangle {
@@ -397,7 +517,9 @@ slint::slint! {
             }
         }
         // keyboard: arrows, Enter, Backspace (works while the list has focus)
+        // focus-on-click: false, else this window-sized scope swallows the first click whenever something else (a text box) holds the focus
         keys := FocusScope {
+            focus-on-click: false;
             key-released(e) => { root.ctrl-down = e.modifiers.control; root.shift-down = e.modifiers.shift; reject }
             key-pressed(e) => {
                 root.ctrl-down = e.modifiers.control; root.shift-down = e.modifiers.shift;
@@ -409,13 +531,87 @@ slint::slint! {
                 else if (e.text == Key.Return) { root.open-row(root.selected); accept }
                 else if (e.text == Key.Backspace) { root.go-up(); accept }
                 else if (e.text == "\u{F705}") { root.rename-click(); accept }
+                else if (e.text == Key.Tab && root.dual) { root.pane-switch(); accept }
+                else if (e.text == Key.F5 && root.dual) { root.transfer(false); accept }
+                else if (e.text == Key.F6 && root.dual) { root.transfer(true); accept }
                 else if (e.text == Key.Delete) { root.delete-click(); accept }
+                else if (e.modifiers.control && e.text == "p") { root.preview-toggle(); accept }
                 else if (e.modifiers.control && e.text == "a") { root.select-all(); accept }
                 else if (e.modifiers.control && e.text == "c") { root.copy-click(); accept }
                 else if (e.modifiers.control && e.text == "x") { root.cut-click(); accept }
                 else if (e.modifiers.control && e.text == "v") { root.paste-click(); accept }
                 else { reject }
             }
+        }
+        if root.settings-open : Rectangle {
+            background: #00000066;
+            TouchArea { clicked => { root.settings-open = false; } }
+            Rectangle {
+                width: 460px; height: sbox.preferred-height + 32px;
+                x: (parent.width - self.width) / 2; y: max(30px, (parent.height - self.height) / 3);
+                background: Pal.panel; border-width: 1px; border-color: Pal.border; border-radius: 8px;
+                TouchArea {}
+                sbox := VerticalLayout {
+                    padding: 16px; spacing: 12px;
+                    HorizontalLayout {
+                        Text { text: "Settings"; color: Pal.text; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Rectangle { width: 24px; height: 24px; border-radius: 4px; background: scl.has-hover ? Pal.hover : transparent;
+                            Text { text: "×"; color: Pal.muted; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                            scl := TouchArea { clicked => { root.settings-open = false; } } }
+                    }
+                    Text { text: "THEME"; color: Pal.muted; font-size: 11px; }
+                    HorizontalLayout { spacing: 8px; alignment: start;
+                        Rectangle { width: 90px; height: 28px; border-radius: 4px; border-width: 1px; border-color: !Pal.dark ? Pal.text : Pal.border; background: !Pal.dark ? Pal.selected : Pal.panel2;
+                            Text { text: "Light"; color: Pal.text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.set-scheme(false); root.theme-changed(false); } } }
+                        Rectangle { width: 90px; height: 28px; border-radius: 4px; border-width: 1px; border-color: Pal.dark ? Pal.text : Pal.border; background: Pal.dark ? Pal.selected : Pal.panel2;
+                            Text { text: "Dark"; color: Pal.text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.set-scheme(true); root.theme-changed(true); } } }
+                    }
+                    Text { text: "FREQUENTLY ACCESSED"; color: Pal.muted; font-size: 11px; }
+                    HorizontalLayout { spacing: 8px; alignment: start;
+                        Rectangle { width: 28px; height: 28px; border-radius: 4px; border-width: 1px; border-color: Pal.border; background: fm.has-hover ? Pal.hover : Pal.panel2;
+                            Text { text: "−"; color: Pal.text; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                            fm := TouchArea { clicked => { root.set-freq(root.freq-count - 1); } } }
+                        Text { text: root.freq-count + " folders shown"; color: Pal.text; font-size: 12px; vertical-alignment: center; width: 120px; horizontal-alignment: center; }
+                        Rectangle { width: 28px; height: 28px; border-radius: 4px; border-width: 1px; border-color: Pal.border; background: fp.has-hover ? Pal.hover : Pal.panel2;
+                            Text { text: "+"; color: Pal.text; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                            fp := TouchArea { clicked => { root.set-freq(root.freq-count + 1); } } }
+                    }
+                    Text { text: "QUICK ACCESS (up to 6)"; color: Pal.muted; font-size: 11px; }
+                    for c[i] in root.chips : Rectangle {
+                        height: 26px;
+                        Image { x: 2px; y: 5px; width: 16px; height: 16px; source: Pal.folder; }
+                        Text { x: 26px; width: parent.width - 60px; text: c.label + "   " + c.path; color: Pal.text; font-size: 12px; overflow: elide; vertical-alignment: center; height: parent.height; }
+                        Rectangle { x: parent.width - 26px; y: 1px; width: 24px; height: 24px; border-radius: 4px; background: qr.has-hover ? Pal.hover : transparent;
+                            Text { text: "×"; color: Pal.muted; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                            qr := TouchArea { clicked => { root.qa-remove(i); } } }
+                    }
+                    HorizontalLayout { spacing: 8px; alignment: start;
+                        Rectangle { width: 150px; height: 28px; border-radius: 4px; border-width: 1px; border-color: Pal.border; background: qa1.has-hover ? Pal.hover : Pal.panel2;
+                            Text { text: "Add the open folder"; color: Pal.text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            qa1 := TouchArea { clicked => { root.qa-add(); } } }
+                        Rectangle { width: 130px; height: 28px; border-radius: 4px; border-width: 1px; border-color: Pal.border; background: qa2.has-hover ? Pal.hover : Pal.panel2;
+                            Text { text: "Reset to defaults"; color: Pal.text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            qa2 := TouchArea { clicked => { root.qa-reset(); } } }
+                    }
+                }
+            }
+        }
+        if root.job-card : Rectangle {
+            x: parent.width - 340px; y: parent.height - 24px - 96px; width: 330px; height: 88px;
+            background: Pal.panel; border-width: 1px; border-color: Pal.border; border-radius: 6px;
+            Text { x: 12px; y: 8px; width: parent.width - 24px; text: root.job-title; color: Pal.text; font-size: 12px; font-weight: 600; overflow: elide; }
+            Text { x: 12px; y: 26px; width: parent.width - 24px; text: root.job-detail; color: Pal.muted; font-size: 11px; overflow: elide; }
+            Rectangle { x: 12px; y: 46px; width: parent.width - 24px; height: 6px; border-radius: 3px; background: Pal.border;
+                Rectangle { x: 0; width: parent.width * root.job-frac; height: parent.height; border-radius: 3px; background: root.job-paused ? Pal.muted : Pal.st-select; } }
+            Rectangle { x: parent.width - 152px; y: 58px; width: 68px; height: 22px; border-radius: 4px; border-width: 1px; border-color: Pal.border; background: pb.has-hover ? Pal.hover : Pal.panel2;
+                Text { text: root.job-paused ? "Resume" : "Pause"; color: Pal.text; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                pb := TouchArea { clicked => { root.job-pause(); } } }
+            Rectangle { x: parent.width - 78px; y: 58px; width: 66px; height: 22px; border-radius: 4px; border-width: 1px; border-color: Pal.border; background: cb.has-hover ? Pal.hover : Pal.panel2;
+                Text { text: "Cancel"; color: Pal.text; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                cb := TouchArea { clicked => { root.job-cancel(); } } }
         }
         cmenu := PopupWindow {
             x: root.cmenu-x; y: root.cmenu-y; width: 190px; height: root.menu-items.length * 26px + 8px;
@@ -512,10 +708,23 @@ struct State {
     sort_desc: bool,
     sel: std::collections::HashSet<String>, // the selected paths (the focused row is the Slint `selected`)
     anchor: i32,
+    preview_for: String, // the path the preview was last asked for
+    dual: bool,
+    click_gen: u64,
+    active_side: i32,
+    other_cwd: String,
+    other_items: Vec<listing::FileItem>,
+    no_visit: bool,
+    searching: bool,
+    search_gen: u64,
     clip: Option<(Vec<String>, bool)>, // paths, is a cut
     dlg: Option<Dlg>,
     next_job: u64,
+    job_now: u64, // the paste job the card controls (0 = none)
+    job_paused: bool,
     view: i32,
+    freq_count: usize,
+    qa: Option<Vec<String>>, // None = the defaults
     grid_w: f32,
     vis: (i32, i32),
     pending: std::collections::HashSet<String>,
@@ -526,6 +735,7 @@ struct State {
 enum Dlg {
     Clash { paths: Vec<String>, dest: String, is_move: bool, clashes: Vec<paste::Clash>, at: usize, choices: HashMap<String, paste::Choice> },
     Delete(Vec<String>),
+    Transfer { paths: Vec<String>, dest: String, is_move: bool },
     Rename(String),
     NewFolder,
     Info,
@@ -659,7 +869,6 @@ fn same_path(a: &str, b: &str) -> bool {
     a.trim_end_matches('\\').eq_ignore_ascii_case(b.trim_end_matches('\\'))
 }
 
-const FREQ_COUNT: usize = 3; // boonsh's default; its Settings choose 3..10
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -669,7 +878,7 @@ fn push_freq(ui: &App) {
     let rows: Vec<FreqRow> = STATE.with(|s| {
         let s = s.borrow();
         let here = frequent::key_of(&s.cwd);
-        frequent::top_folders(&s.freq, FREQ_COUNT)
+        frequent::top_folders(&s.freq, s.freq_count.clamp(3, 10))
             .into_iter()
             .map(|e| FreqRow { name: frequent::folder_label(&e.path).into(), current: frequent::key_of(&e.path) == here, path: e.path.into() })
             .collect()
@@ -846,8 +1055,12 @@ fn text_key(i: &listing::FileItem) -> Option<String> {
 
 /// The first ~2000 bytes as text, or None when the file looks binary (a NUL byte) or cannot be read.
 fn read_text_prefix(path: &str) -> Option<String> {
+    read_text_head(path, 2000)
+}
+
+fn read_text_head(path: &str, max: usize) -> Option<String> {
     use std::io::Read;
-    let mut buf = vec![0u8; 2000];
+    let mut buf = vec![0u8; max];
     let n = std::fs::File::open(path).ok()?.read(&mut buf).ok()?;
     buf.truncate(n);
     if buf.is_empty() || buf.contains(&0) { return None; }
@@ -1054,11 +1267,12 @@ fn item_menu(ui: &App, i: i32) {
         if !inside { select(ui, i); }
         let single = selection_paths(ui).len() == 1;
         let mut v = Vec::new();
-        if single { v.push("Open"); }
+        if single { v.push("Open"); if STATE.with(|s| s.borrow().items.iter().any(|x| s.borrow().sel.contains(&x.path) && !x.is_dir)) { v.push("Open with..."); } }
         v.extend(["Cut", "Copy"]);
         if STATE.with(|s| s.borrow().clip.is_some()) { v.push("Paste"); }
         if single { v.push("Rename"); }
-        v.extend(["Delete", "New folder"]);
+        v.extend(["Zip", "Delete", "New folder"]);
+        if single { v.push("Properties"); }
         v
     } else {
         let mut v = vec!["New folder"];
@@ -1078,6 +1292,9 @@ fn menu_pick(ui: &App, what: &str) {
         "Rename" => rename_start(ui),
         "Delete" => delete_selected(ui),
         "New folder" => new_folder_start(ui),
+        "Zip" => zip_selected(ui),
+        "Open with..." => if let Some(p) = selection_paths(ui).first() { shell_verb(p, "openas"); },
+        "Properties" => if let Some(p) = selection_paths(ui).first() { shell_verb(p, "properties"); },
         _ => {}
     }
 }
@@ -1097,6 +1314,7 @@ fn copy_or_cut(ui: &App, cut: bool) {
     if !paths.is_empty() {
         let n = paths.len();
         STATE.with(|s| s.borrow_mut().clip = Some((paths, cut)));
+        push_marks(ui); // a cut item shows dimmed
         ui.set_status_sel(format!("{} {n} item{}", if cut { "Cut:" } else { "Copied:" }, if n == 1 { "" } else { "s" }).into());
     }
 }
@@ -1104,6 +1322,10 @@ fn copy_or_cut(ui: &App, cut: bool) {
 fn start_paste(ui: &App) {
     let Some((paths, is_move)) = STATE.with(|s| s.borrow().clip.clone()) else { return };
     let dest = STATE.with(|s| s.borrow().cwd.clone());
+    begin_paste(ui, paths, dest, is_move);
+}
+
+fn begin_paste(ui: &App, paths: Vec<String>, dest: String, is_move: bool) {
     let clashes = paste::clashes(&paths.iter().map(std::path::PathBuf::from).collect::<Vec<_>>(), Path::new(&dest));
     if clashes.is_empty() {
         run_paste(ui, paths, dest, is_move, HashMap::new());
@@ -1129,18 +1351,30 @@ fn ask_clash(ui: &App) {
 
 fn run_paste(ui: &App, paths: Vec<String>, dest: String, is_move: bool, choices: HashMap<String, paste::Choice>) {
     let job = STATE.with(|s| { let mut s = s.borrow_mut(); s.next_job += 1; s.next_job });
+    STATE.with(|s| { let mut s = s.borrow_mut(); s.job_now = job; s.job_paused = false; }); // STATE is thread-local: set it here, not in the worker
     let weak = ui.as_weak();
     ui.set_status_sel("Starting…".into());
     std::thread::spawn(move || {
         let flags = paste::register_job(job);
         let w2 = weak.clone();
+        let started = std::time::Instant::now();
         let emit = move |p: paste::Progress| {
-            let text = match p.phase {
-                "queued" => format!("Waiting for {} other copy job(s)…", p.ahead),
-                "copy" if p.total_bytes > 0 => format!("{} {}% — {}", if is_move { "Moving" } else { "Copying" }, p.done_bytes * 100 / p.total_bytes, p.current.rsplit('\\').next().unwrap_or("")),
-                _ => String::new(),
+            let verb = if is_move { "Moving" } else { "Copying" };
+            let (title, detail, frac) = match p.phase {
+                "queued" => ("Waiting".to_string(), format!("{} other copy job(s) first", p.ahead), 0.0),
+                "count" => (format!("{verb}…"), "Measuring".to_string(), 0.0),
+                "copy" if p.total_bytes > 0 => (
+                    format!("{verb} {}% ({} of {} items)", p.done_bytes * 100 / p.total_bytes, (p.done_items + 1).min(p.total_items), p.total_items),
+                    p.current.rsplit('\\').next().unwrap_or("").to_string(),
+                    p.done_bytes as f32 / p.total_bytes as f32,
+                ),
+                _ => (String::new(), String::new(), 0.0),
             };
-            if !text.is_empty() { let _ = w2.upgrade_in_event_loop(move |ui| ui.set_status_sel(text.into())); }
+            let show = !title.is_empty() && started.elapsed().as_millis() > 400; // quick jobs never flash a card
+            let _ = w2.upgrade_in_event_loop(move |ui| {
+                ui.set_status_sel(title.as_str().into());
+                if show { ui.set_job_title(title.into()); ui.set_job_detail(detail.into()); ui.set_job_frac(frac); ui.set_job_card(true); }
+            });
         };
         let items: Vec<paste::Item> = paths.iter().map(|p| paste::Item { src: p.into(), parts: None }).collect();
         let only_renames = is_move && items.iter().all(|i| paste::same_volume(&i.src, Path::new(&dest)));
@@ -1148,11 +1382,15 @@ fn run_paste(ui: &App, paths: Vec<String>, dest: String, is_move: bool, choices:
         paste::unregister_job(job);
         let _ = weak.upgrade_in_event_loop(move |ui| {
             // a cut that did not finish keeps the unmoved items on the clipboard
+            STATE.with(|s| s.borrow_mut().job_now = 0);
+            ui.set_job_card(false);
+            ui.set_job_paused(false);
             STATE.with(|s| {
                 let mut s = s.borrow_mut();
                 if is_move { s.clip = if res.errors.is_empty() && !res.cancelled { None } else { s.clip.take().map(|(p, c)| (p.into_iter().filter(|x| !res.moved.iter().any(|(f, _)| f == x)).collect(), c)) }; }
             });
             refresh(&ui);
+            list_other(&ui);
             if let Some(first) = res.pasted.first() {
                 let at = STATE.with(|s| s.borrow().items.iter().position(|i| same_path(&i.path, first)));
                 if let Some(i) = at { select(&ui, i as i32); ui.invoke_scroll_to_row(i as i32); }
@@ -1177,6 +1415,7 @@ fn dialog_choice(ui: &App, i: i32, check: bool) {
     let typed = ui.get_dialog_input().to_string();
     let dlg = STATE.with(|s| s.borrow_mut().dlg.take());
     match dlg {
+        Some(Dlg::Transfer { paths, dest, is_move }) if i == 0 => begin_paste(ui, paths, dest, is_move),
         Some(Dlg::Rename(from)) if i == 0 => {
             let name = typed.trim().to_string();
             let to = Path::new(&from).with_file_name(&name);
@@ -1220,7 +1459,45 @@ fn dialog_choice(ui: &App, i: i32, check: bool) {
     }
 }
 
+/// The preview drawer for the focused item: a picture (Windows' own renderer, so any format it knows), the start
+/// of a text file, or the item's details.
+fn update_preview(ui: &App) {
+    if !ui.get_preview_open() { return; }
+    let item = STATE.with(|s| { let s = s.borrow(); usize::try_from(ui.get_selected()).ok().and_then(|i| s.items.get(i).cloned()) });
+    let Some(i) = item else {
+        ui.set_preview_name("".into()); ui.set_preview_text("".into()); ui.set_preview_has_image(false);
+        ui.set_preview_info("Select a file to preview it.".into());
+        STATE.with(|s| s.borrow_mut().preview_for.clear());
+        return;
+    };
+    if STATE.with(|s| s.borrow().preview_for == i.path) { return; }
+    STATE.with(|s| s.borrow_mut().preview_for = i.path.clone());
+    ui.set_preview_name(i.name.as_str().into());
+    ui.set_preview_has_image(false);
+    ui.set_preview_text("".into());
+    ui.set_preview_info(format!("{}\n{}\nModified: {}", type_label(&i), if i.is_dir { String::new() } else { i.size_formatted.clone() }, i.modified).into());
+    if i.is_dir { return; }
+    let ext = i.ext.to_lowercase();
+    if ["png", "jpg", "jpeg", "gif", "bmp", "webp", "ico", "tif", "tiff", "svg", "mp4", "mkv", "avi", "mov", "wmv", "webm", "pdf"].contains(&ext.as_str()) {
+        let weak = ui.as_weak();
+        let path = i.path.clone();
+        std::thread::spawn(move || {
+            let img = boonsh_core::shell_image::thumbnail(&path, 900);
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                if STATE.with(|s| s.borrow().preview_for != path) { return; }
+                if let Some((w, h, d)) = img {
+                    ui.set_preview_image(slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&d, w, h)));
+                    ui.set_preview_has_image(true);
+                }
+            });
+        });
+    } else if let Some(txt) = read_text_head(&i.path, 6000) {
+        ui.set_preview_text(txt.into());
+    }
+}
+
 fn update_status(ui: &App) {
+    update_preview(ui);
     let sel = STATE.with(|s| {
         let s = s.borrow();
         let chosen: Vec<&listing::FileItem> = s.items.iter().filter(|i| s.sel.contains(&i.path)).collect();
@@ -1237,6 +1514,8 @@ fn update_status(ui: &App) {
 fn push_marks(ui: &App) {
     let marks: Vec<bool> = STATE.with(|s| { let s = s.borrow(); s.items.iter().map(|i| s.sel.contains(&i.path)).collect() });
     ui.set_marks(ModelRc::new(VecModel::from(marks)));
+    let cuts: Vec<bool> = STATE.with(|s| { let s = s.borrow(); let cut = s.clip.as_ref().filter(|(_, c)| *c).map(|(p, _)| p.clone()).unwrap_or_default(); s.items.iter().map(|i| cut.iter().any(|x| same_path(x, &i.path))).collect() });
+    ui.set_cuts(ModelRc::new(VecModel::from(cuts)));
 }
 
 /// Focus row `i` and make it the only selected one.
@@ -1339,14 +1618,138 @@ fn show_folder(ui: &App, path: &str) -> bool {
     }
 }
 
+// ---- search (boonsh_core::search / search_run: the same query language as the web app) ----
+
+/// Show search results (or the folder again) in place of the folder listing.
+fn show_results(ui: &App, mut items: Vec<listing::FileItem>, status: String) {
+    let (col, desc) = STATE.with(|s| { let s = s.borrow(); (s.sort_col, s.sort_desc) });
+    sort_items(&mut items, col, desc);
+    ask_newest_below(items.iter().filter(|i| i.is_dir).map(|i| i.path.clone()).collect());
+    STATE.with(|s| { let mut s = s.borrow_mut(); s.items = items; s.base_status = status; s.sel.clear(); });
+    ui.set_selected(-1);
+    let items = STATE.with(|s| s.borrow().items.clone());
+    ui.set_rows(rows_of(&items));
+    push_marks(ui);
+    update_status(ui);
+    push_grid(ui);
+}
+
+fn search_changed(ui: &App, text: &str) {
+    let text = text.trim().to_string();
+    let gen = STATE.with(|s| { let mut s = s.borrow_mut(); s.search_gen += 1; s.searching = !text.is_empty(); s.search_gen });
+    if text.is_empty() {
+        ui.set_search_error("".into());
+        refresh(ui);
+        return;
+    }
+    let (dir, sub) = (STATE.with(|s| s.borrow().cwd.clone()), ui.get_search_sub());
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(250)); // wait for the typing to pause
+        if weak.upgrade_in_event_loop(|_| ()).is_err() { return; }
+        let out: Result<Option<(Vec<listing::FileItem>, String)>, String> = (|| {
+            use boonsh_core::{search, search_run};
+            let parsed = search::parse(&text)?;
+            let (places, missing) = search_run::resolve_inputs(&dir, parsed.inputs(), &HashMap::new())?;
+            let notice = search_run::input_notice(&missing, places.is_none());
+            if !parsed.has_terms() && places.is_none() { return Ok(None); }
+            let g = search_run::SEARCH_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            Ok(Some((search_run::search_places(&dir, places.as_ref(), &parsed, sub, g), notice)))
+        })();
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            if STATE.with(|s| s.borrow().search_gen) != gen { return; } // typed on since
+            match out {
+                Err(e) => ui.set_search_error(e.into()),
+                Ok(None) => { ui.set_search_error("".into()); STATE.with(|s| s.borrow_mut().searching = false); refresh(&ui); STATE.with(|s| s.borrow_mut().searching = true); }
+                Ok(Some((items, notice))) => {
+                    ui.set_search_error(notice.into());
+                    let n = items.len();
+                    show_results(&ui, items, format!("{n} result{}{}", if n == 1 { "" } else { "s" }, if n >= 300 { " (first 300)" } else { "" }));
+                }
+            }
+        });
+    });
+}
+
+fn search_close(ui: &App) {
+    ui.set_search_open(false);
+    ui.set_search_text("".into());
+    ui.set_search_error("".into());
+    STATE.with(|s| { let mut s = s.borrow_mut(); s.search_gen += 1; s.searching = false; });
+    refresh(ui);
+    ui.invoke_focus_keys();
+}
+
+// ---- two panes (boonsh's model: the active pane is the app's own state, the other one a listing) ----
+
+fn list_other(ui: &App) {
+    if !STATE.with(|s| s.borrow().dual) { return; }
+    let dir = STATE.with(|s| s.borrow().other_cwd.clone());
+    let (col, desc) = STATE.with(|s| { let s = s.borrow(); (s.sort_col, s.sort_desc) });
+    match listing::read_local_directory(&dir, &|_, _| None) {
+        Ok(mut r) => {
+            sort_items(&mut r.items, col, desc);
+            ui.set_other_path(r.current_path.as_str().into());
+            ask_newest_below(r.items.iter().filter(|i| i.is_dir).map(|i| i.path.clone()).collect());
+            STATE.with(|s| s.borrow_mut().other_items = r.items.clone());
+            ui.set_other_rows(rows_of(&r.items));
+        }
+        Err(e) => ui.set_other_path(format!("{dir}  ({e})").into()),
+    }
+    let weak = ui.as_weak();
+    dir_watch::watch(Some(dir), Some(1), move |_| { let _ = weak.upgrade_in_event_loop(|ui| list_other(&ui)); });
+}
+
+fn dual_toggle(ui: &App) {
+    let on = !STATE.with(|s| s.borrow().dual);
+    STATE.with(|s| { let mut s = s.borrow_mut(); s.dual = on; if on { s.other_cwd = s.cwd.clone(); } });
+    ui.set_dual(on);
+    if on { list_other(ui); } else { dir_watch::watch(None, Some(1), |_| {}); }
+}
+
+/// Make the other pane the active one; `row` / `open` then act on its listing (a click or double-click there).
+fn pane_switch(ui: &App, row: i32, open: bool) {
+    if !STATE.with(|s| s.borrow().dual) { return; }
+    let (here, there) = STATE.with(|s| { let s = s.borrow(); (s.cwd.clone(), s.other_cwd.clone()) });
+    let picked = usize::try_from(row).ok().and_then(|i| STATE.with(|s| s.borrow().other_items.get(i).cloned()));
+    STATE.with(|s| { let mut s = s.borrow_mut(); s.other_cwd = here; s.active_side = 1 - s.active_side; s.no_visit = true; });
+    ui.set_active_side(STATE.with(|s| s.borrow().active_side));
+    navigate(ui, &there);
+    STATE.with(|s| s.borrow_mut().no_visit = false);
+    list_other(ui);
+    if let Some(p) = picked {
+        if let Some(n) = STATE.with(|s| s.borrow().items.iter().position(|x| same_path(&x.path, &p.path))) {
+            select(ui, n as i32);
+            if open { open_row(ui, n as i32); }
+        }
+    }
+}
+
+fn transfer(ui: &App, is_move: bool) {
+    if !STATE.with(|s| s.borrow().dual) { return; }
+    let paths = selection_paths(ui);
+    let dest = STATE.with(|s| s.borrow().other_cwd.clone());
+    if paths.is_empty() { return; }
+    let name = Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| dest.clone());
+    let what = if paths.len() == 1 { format!("\"{}\"", Path::new(&paths[0]).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()) } else { format!("{} items", paths.len()) };
+    STATE.with(|s| s.borrow_mut().dlg = Some(Dlg::Transfer { paths, dest, is_move }));
+    show_dialog(ui, if is_move { "Move" } else { "Copy" }, &format!("{} {what} to \"{name}\"?", if is_move { "Move" } else { "Copy" }), &[if is_move { "Move" } else { "Copy" }, "Cancel"], "", None);
+}
+
 fn navigate(ui: &App, path: &str) {
+    // going somewhere ends a search
+    if STATE.with(|s| s.borrow().searching) {
+        ui.set_search_text("".into());
+        ui.set_search_error("".into());
+        STATE.with(|s| { let mut s = s.borrow_mut(); s.search_gen += 1; s.searching = false; });
+    }
     if !show_folder(ui, path) {
         note_visit(None, Some(path)); // a folder that cannot be opened leaves the list, as in the web app
         push_freq(ui);
         return;
     }
     let shown = STATE.with(|s| s.borrow().cwd.clone());
-    note_visit(Some(&shown), None);
+    if !STATE.with(|s| s.borrow().no_visit) { note_visit(Some(&shown), None); }
     STATE.with(|s| { let mut s = s.borrow_mut(); s.vis = (0, 8); s.sel.clear(); });
     push_marks(ui);
     ui.invoke_reset_grid_scroll();
@@ -1364,6 +1767,7 @@ fn navigate(ui: &App, path: &str) {
 
 /// Re-list the open folder after a change on disk, keeping the selected name.
 fn refresh(ui: &App) {
+    if STATE.with(|s| s.borrow().searching) { return; } // the results stay until the search ends
     let cwd = STATE.with(|s| s.borrow().cwd.clone());
     let keep = selected_name(ui);
     let saved = STATE.with(|s| s.borrow().sel.clone());
@@ -1382,6 +1786,35 @@ fn selected_name(ui: &App) -> Option<String> {
 
 /// Open a file with its default program. ShellExecuteW takes the path as one string, so names with `&` or quotes
 /// are never parsed as a command line.
+/// Zip the selection into the open folder, named after the first item (never overwrites), on a worker thread.
+fn zip_selected(ui: &App) {
+    let paths = selection_paths(ui);
+    let Some(first) = paths.first().map(std::path::PathBuf::from) else { return };
+    let dest = std::path::PathBuf::from(STATE.with(|s| s.borrow().cwd.clone()));
+    let base = (if first.is_dir() { first.file_name() } else { first.file_stem() }).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Archive".into());
+    ui.set_status_sel("Zipping…".into());
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let zip = boonsh_core::zip_ops::unique_target(&dest, &format!("{base}.zip"), false);
+        let roots: Vec<_> = paths.iter().map(|p| { let p = std::path::PathBuf::from(p); let b = p.parent().unwrap_or(Path::new("")).to_path_buf(); (p, b) }).collect();
+        let res = boonsh_core::zip_ops::write_zip_roots(&roots, &zip);
+        if res.is_err() { let _ = std::fs::remove_file(&zip); }
+        let _ = weak.upgrade_in_event_loop(move |ui| match res {
+            Ok(()) => { refresh(&ui); ui.set_status_sel(format!("Zipped to {}", zip.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).into()); }
+            Err(e) => info(&ui, "Zip failed", &e),
+        });
+    });
+}
+
+fn shell_verb(path: &str, verb: &str) {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let (v, f) = (HSTRING::from(verb), HSTRING::from(path));
+    let mut info = SHELLEXECUTEINFOW { cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_INVOKEIDLIST, lpVerb: PCWSTR(v.as_ptr()), lpFile: PCWSTR(f.as_ptr()), nShow: SW_SHOWNORMAL.0, ..Default::default() };
+    unsafe { let _ = ShellExecuteExW(&mut info); }
+}
+
 fn open_path(path: &str) {
     use windows::core::{w, HSTRING};
     use windows::Win32::UI::Shell::ShellExecuteW;
@@ -1391,27 +1824,176 @@ fn open_path(path: &str) {
     }
 }
 
-/// The Quick Access chips. shortcut: boonsh keeps the user's own list in the web app's storage, which this window
-/// cannot read yet, so it shows the defaults (Home, Desktop, Downloads, Documents, C:).
-fn quick_access() -> Vec<Chip> {
-    let home = std::env::var("USERPROFILE").unwrap_or_default();
-    let mut v = Vec::new();
-    for (label, sub) in [("Home", ""), ("Desktop", "Desktop"), ("Downloads", "Downloads"), ("Documents", "Documents")] {
-        let p = if sub.is_empty() { home.clone() } else { format!("{home}\\{sub}") };
-        if Path::new(&p).is_dir() {
-            v.push(Chip { label: label.into(), path: p.into() });
-        }
+// the same examples as the web app's `?` sheet (HeaderBar.tsx SEARCH_EXAMPLES): keep them in sync
+const SEARCH_EXAMPLES: &[(&str, &str)] = &[
+    (r#"report"#, r#"Name contains "report" (wildcards: *.md, rep*t)"#),
+    (r#""my file""#, r#"Quotes keep words with spaces together"#),
+    (r#"filename:^inv.*\.pdf$"#, r#"Name matches a regular expression"#),
+    (r#"filesize:0-1M"#, r#"Size range (B, K, M, G, T; 1K = 1024)"#),
+    (r#"filesize:250K-1.2M"#, r#"Decimals are fine"#),
+    (r#"filesize:1G+"#, r#"At least 1 GB (also -10K, >1M, <100K, 0)"#),
+    (r#"type:folder size:>20G"#, r#"Folders by total size of everything inside (scans the whole folder)"#),
+    (r#"filetype:exe"#, r#"Extension; comma = OR: jpg,png"#),
+    (r#"filetype:image"#, r#"Groups: image, video, audio, doc, archive, code, folder, file"#),
+    (r#"filedate:2026-07"#, r#"Modified in a year, month or day: 2026, 2026-07-06"#),
+    (r#"filedate:-07-06"#, r#"Any year: July 6 (-07- any July, --06 any 6th)"#),
+    (r#"filedate:2026-01..2026-03"#, r#"Date range (either side can be left open)"#),
+    (r#"filedate:7d"#, r#"Last 7 days (also today, yesterday)"#),
+    (r#"path:legal"#, r#"Anywhere in the full path (folders too)"#),
+    (r#"path:client-xyz,client-abc"#, r#"Comma = OR (spaces around it are fine)"#),
+    (r#"path:client-xyz +legal"#, r#"Space + "+word" = AND (the + goes right in front of the word)"#),
+    (r#"path:a, b +c"#, r#"AND before OR: a OR (b AND c). Parentheses group: path:client-xyz +(legal,contract)"#),
+    (r#"path:'legal'"#, r#"Quotes = exact text as whole folder/file names. Names with spaces need quotes: path:'my client'"#),
+    (r#"path:'my client'*"#, r#"A * outside the quotes is a wildcard (starts with). Also path:'client-xyz\invoices'"#),
+    (r#"input:.\client, d:\work"#, r#"Where to search (default: the current folder). Comma = more folders or files"#),
+    (r#"input:.\abc +.\xyz name.txt"#, r#"AND by file name: only names found on both sides (lists all copies). Same order rules as path:"#),
+    (r#"input:{INPUT01}"#, r#"Search in the files/folders of a Global Var (no value yet = ignored, current folder is used)"#),
+    (r#"!filetype:tmp"#, r#"! in front excludes matches"#),
+];
+
+fn settings_file() -> std::path::PathBuf {
+    std::env::var("APPDATA").map(|a| Path::new(&a).join("boonsh").join("native-settings.txt")).unwrap_or_default()
+}
+
+struct Cfg { dark: bool, view: i32, freq: usize, qa: Option<Vec<String>> }
+
+fn load_settings() -> Cfg {
+    let t = std::fs::read_to_string(settings_file()).unwrap_or_default();
+    let get = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)).map(|v| v.trim().to_string());
+    let num = |k: &str| get(k).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+    Cfg {
+        dark: num("dark=") == 1,
+        view: num("view=").clamp(0, 2),
+        freq: if num("freq=") == 0 { 3 } else { num("freq=").clamp(3, 10) as usize },
+        // `|` cannot be in a Windows path, so it separates the list; a missing line means the defaults, an empty one an empty bar
+        qa: get("qa=").map(|v| v.split('|').filter(|p| !p.is_empty()).map(String::from).collect()),
     }
-    v.push(Chip { label: "Drive (C:)".into(), path: "C:\\".into() });
+}
+
+/// Write theme, view mode, Frequently Accessed count and Quick Access list (from `STATE`).
+fn save_settings(ui: &App) {
+    let dark = slint::ComponentHandle::global::<Pal>(ui).get_dark();
+    let (view, freq, qa) = STATE.with(|s| { let s = s.borrow(); (s.view, s.freq_count, s.qa.clone()) });
+    let f = settings_file();
+    if let Some(d) = f.parent() { let _ = std::fs::create_dir_all(d); }
+    let mut text = format!("dark={}\nview={view}\nfreq={freq}\n", dark as i32);
+    if let Some(qa) = qa { text += &format!("qa={}\n", qa.join("|")); }
+    let _ = std::fs::write(f, text);
+}
+
+/// Defaults of the Quick Access bar, as paths.
+fn default_qa() -> Vec<String> {
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    let mut v: Vec<String> = ["", "Desktop", "Downloads", "Documents"].iter().map(|s| if s.is_empty() { home.clone() } else { format!("{home}\\{s}") }).filter(|p| Path::new(p).is_dir()).collect();
+    v.push("C:\\".into());
     v
+}
+
+fn push_qa(ui: &App) {
+    let paths = STATE.with(|s| s.borrow().qa.clone()).unwrap_or_else(default_qa);
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    let chips: Vec<Chip> = paths.iter().map(|p| {
+        let label = if p.eq_ignore_ascii_case(&home) { "Home".to_string() } else if p.len() <= 3 && p.ends_with('\\') { format!("Drive ({})", &p[..2]) } else { frequent::folder_label(p) };
+        Chip { label: label.into(), path: p.as_str().into() }
+    }).collect();
+    ui.set_chips(ModelRc::new(VecModel::from(chips)));
 }
 
 fn main() {
     let ui = App::new().unwrap();
     WEAK.with(|w| *w.borrow_mut() = Some(ui.as_weak()));
-    if std::env::args().any(|a| a == "--dark") {
-        slint::ComponentHandle::global::<Pal>(&ui).set_dark(true);
-    }
+    // saved choices (theme, view mode): a tiny key=value file, not the web app's localStorage (unreadable from here)
+    let cfg = load_settings();
+    let dark = cfg.dark || std::env::args().any(|a| a == "--dark");
+    if dark { ui.invoke_set_scheme(true); }
+    STATE.with(|s| { let mut s = s.borrow_mut(); s.view = cfg.view; s.freq_count = cfg.freq; s.qa = cfg.qa; });
+    if cfg.view > 0 { ui.set_view(cfg.view); }
+    ui.set_freq_count(cfg.freq as i32);
+    let w = ui.as_weak();
+    ui.on_theme_changed(move |_| save_settings(&w.unwrap()));
+    let w = ui.as_weak();
+    ui.on_set_freq(move |n| {
+        let n = n.clamp(3, 10);
+        STATE.with(|s| s.borrow_mut().freq_count = n as usize);
+        let ui = w.unwrap();
+        ui.set_freq_count(n);
+        push_freq(&ui);
+        save_settings(&ui);
+    });
+    let w = ui.as_weak();
+    ui.on_qa_add(move || {
+        let ui = w.unwrap();
+        let (cwd, mut list) = STATE.with(|s| { let s = s.borrow(); (s.cwd.clone(), s.qa.clone().unwrap_or_else(default_qa)) });
+        if list.len() >= 6 { return info(&ui, "Quick Access is full", "The bar holds at most 6 folders. Remove one first."); }
+        if list.iter().any(|p| p.eq_ignore_ascii_case(&cwd)) { return; }
+        list.push(cwd);
+        STATE.with(|s| s.borrow_mut().qa = Some(list));
+        push_qa(&ui);
+        save_settings(&ui);
+    });
+    let w = ui.as_weak();
+    ui.on_qa_remove(move |i| {
+        let ui = w.unwrap();
+        let mut list = STATE.with(|s| s.borrow().qa.clone()).unwrap_or_else(default_qa);
+        if let Ok(i) = usize::try_from(i) { if i < list.len() { list.remove(i); } }
+        STATE.with(|s| s.borrow_mut().qa = Some(list));
+        push_qa(&ui);
+        save_settings(&ui);
+    });
+    let w = ui.as_weak();
+    ui.on_qa_reset(move || {
+        let ui = w.unwrap();
+        STATE.with(|s| s.borrow_mut().qa = None);
+        push_qa(&ui);
+        save_settings(&ui);
+    });
+    ui.set_search_help(SEARCH_EXAMPLES.iter().map(|(q, d)| format!("{q}   —   {d}")).collect::<Vec<_>>().join("\n").into());
+    let w = ui.as_weak();
+    ui.on_search_toggle(move || { let ui = w.unwrap(); if ui.get_search_open() { search_close(&ui) } else { ui.set_search_open(true); ui.invoke_focus_search(); } });
+    let w = ui.as_weak();
+    ui.on_search_changed(move |t| search_changed(&w.unwrap(), t.as_str()));
+    let w = ui.as_weak();
+    ui.on_search_close(move || search_close(&w.unwrap()));
+    ui.on_terminal_click(|| {
+        // shortcut: opens a separate PowerShell console in the open folder; the embedded xterm terminal (WebView2) is not built yet
+        use std::os::windows::process::CommandExt;
+        let cwd = STATE.with(|s| s.borrow().cwd.clone());
+        let shell = if Command::new("pwsh").arg("-Version").stdout(std::process::Stdio::null()).status().is_ok() { "pwsh" } else { "powershell" };
+        let _ = Command::new(shell).arg("-NoLogo").current_dir(&cwd).creation_flags(0x10).spawn(); // CREATE_NEW_CONSOLE
+    });
+    let w = ui.as_weak();
+    ui.on_job_pause(move || {
+        let (job, paused) = STATE.with(|s| { let mut s = s.borrow_mut(); s.job_paused = !s.job_paused; (s.job_now, s.job_paused) });
+        if let Some(f) = paste::jobs().lock().unwrap().get(&job) { f.pause.store(paused, std::sync::atomic::Ordering::SeqCst); }
+        w.unwrap().set_job_paused(paused);
+    });
+    ui.on_job_cancel(|| {
+        let job = STATE.with(|s| s.borrow().job_now);
+        if let Some(f) = paste::jobs().lock().unwrap().get(&job) { f.cancel.store(true, std::sync::atomic::Ordering::SeqCst); }
+    });
+    let w = ui.as_weak();
+    ui.on_preview_toggle(move || {
+        let ui = w.unwrap();
+        ui.set_preview_open(!ui.get_preview_open());
+        STATE.with(|s| s.borrow_mut().preview_for.clear());
+        update_preview(&ui);
+    });
+    let w = ui.as_weak();
+    ui.on_dual_toggle(move || dual_toggle(&w.unwrap()));
+    let w = ui.as_weak();
+    ui.on_pane_click(move |i, d| {
+        // a single click waits briefly: a double-click (switch + open) must not be split by the switch itself
+        let gen = STATE.with(|s| { let mut s = s.borrow_mut(); s.click_gen += 1; s.click_gen });
+        if d { return pane_switch(&w.unwrap(), i, true); }
+        let weak = w.clone();
+        slint::Timer::single_shot(std::time::Duration::from_millis(280), move || {
+            if STATE.with(|s| s.borrow().click_gen) == gen { if let Some(ui) = weak.upgrade() { pane_switch(&ui, i, false); } }
+        });
+    });
+    let w = ui.as_weak();
+    ui.on_pane_switch(move || pane_switch(&w.unwrap(), -1, false));
+    let w = ui.as_weak();
+    ui.on_transfer(move |m| transfer(&w.unwrap(), m));
     let w = ui.as_weak();
     ui.on_item_menu(move |i| item_menu(&w.unwrap(), i));
     let w = ui.as_weak();
@@ -1443,6 +2025,7 @@ fn main() {
     ui.on_set_view(move |v| {
         STATE.with(|s| { let mut s = s.borrow_mut(); s.view = v; s.vis = (0, 8); });
         let ui = w.unwrap();
+        save_settings(&ui);
         ui.invoke_reset_grid_scroll();
         push_grid(&ui);
     });
@@ -1460,7 +2043,7 @@ fn main() {
     });
     let w = ui.as_weak();
     ui.on_refresh_click(move || refresh(&w.unwrap()));
-    ui.set_chips(ModelRc::new(VecModel::from(quick_access())));
+    push_qa(&ui);
     let w = ui.as_weak();
     ui.on_chip_click(move |p: SharedString| navigate(&w.unwrap(), p.as_str()));
     let file = std::env::var("APPDATA").map(|a| Path::new(&a).join("boonsh").join("native-frequent.json")).unwrap_or_default();

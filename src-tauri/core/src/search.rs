@@ -38,6 +38,7 @@
 //! Lists may have spaces around their commas: "path:a, b", "type:jpg , png".
 
 use crate::localtime;
+use crate::search_run::matches_search_query;
 use regex_lite::{Regex, RegexBuilder};
 
 pub struct Query {
@@ -202,7 +203,7 @@ impl Query {
 impl Filter {
     fn matches(&self, c: &Candidate, date: Option<(i32, u32, u32)>) -> bool {
         match self {
-            Filter::Name(term) => crate::fs_ops::matches_search_query(c.name, term),
+            Filter::Name(term) => matches_search_query(c.name, term),
             Filter::NameRegex(re) => re.is_match(c.name),
             Filter::Path(expr) => {
                 let hay = c.path.replace('/', "\\").to_lowercase();

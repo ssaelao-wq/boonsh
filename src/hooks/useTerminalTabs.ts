@@ -14,10 +14,12 @@ export function useTerminalTabs({
   currentPathRef,
   pendingCmdRef,
   onFollow,
+  enabled,
 }: {
   currentPathRef: React.MutableRefObject<string>;
   pendingCmdRef: React.MutableRefObject<string | null>;
   onFollow: (t: TermTab) => void;
+  enabled: boolean; // false until the command line panel is first shown: no shell is started before that
 }) {
   const [tabs, setTabs] = useState<TermTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
@@ -284,9 +286,9 @@ export function useTerminalTabs({
     updateTabs(groups.flat());
   };
 
-  // The first tab: named after the user, opens in the default folder
+  // The first tab: named after the user, opens in the default folder (when the panel is first shown)
   useEffect(() => {
-    if (firstTabRef.current) return; // StrictMode runs effects twice in dev
+    if (!enabled || firstTabRef.current) return; // StrictMode runs effects twice in dev
     firstTabRef.current = true;
     Promise.all([
       invoke<string>('get_username')
@@ -300,7 +302,7 @@ export function useTerminalTabs({
         })
         .catch(() => {}),
     ]).finally(newTab);
-  }, []);
+  }, [enabled]);
 
   return {
     tabs,
